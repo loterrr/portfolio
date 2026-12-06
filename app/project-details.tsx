@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useState } from "react";
 import { ArrowLeft, ArrowRight, ImageIcon, X } from "lucide-react";
 import { motion } from "motion/react";
@@ -18,8 +19,8 @@ function Gallery({ images }: { images: NonNullable<Project["details"]["gallery"]
 
   return <section className="case-gallery" aria-label="Project media gallery">
     <h3>Gallery</h3>
-    <figure>{failed ? <div className="gallery-unavailable"><ImageIcon size={24} /><p>Image unavailable</p></div> : <button type="button" className="gallery-image-button" onClick={() => setExpanded(true)} aria-label={`Open full-size image: ${image.alt}`}><img key={image.url} src={image.url} alt={image.alt} loading="lazy" decoding="async" onError={() => setFailed(true)} /></button>}{image.caption && <figcaption>{image.caption}</figcaption>}</figure>
-    {images.length > 1 && <div className="gallery-navigation"><button className="icon-button" disabled={index === 0} onClick={() => select(index - 1)} aria-label="Previous screenshot"><ArrowLeft size={18} /></button><span aria-live="polite">{index + 1} / {images.length}</span><button className="icon-button" disabled={index === images.length - 1} onClick={() => select(index + 1)} aria-label="Next screenshot"><ArrowRight size={18} /></button></div>}
+    <figure>{failed ? <div className="gallery-unavailable"><ImageIcon size={24} /><p>Image unavailable</p></div> : <button type="button" className="gallery-image-button" onClick={() => setExpanded(true)} aria-label={`Open full-size image: ${image.alt}`}>{image.url.startsWith("/") ? <Image key={image.url} src={image.url} alt={image.alt} width={1200} height={800} sizes="(max-width: 699px) 100vw, 680px" style={{ width: "100%", height: "auto", maxHeight: "420px", objectFit: "contain" }} onError={() => setFailed(true)} /> : <img key={image.url} src={image.url} alt={image.alt} loading="lazy" decoding="async" onError={() => setFailed(true)} />}</button>}{image.caption && <figcaption>{image.caption}</figcaption>}</figure>
+    {images.length > 1 && <div className="gallery-navigation"><button type="button" className="icon-button" disabled={index === 0} onClick={() => select(index - 1)} aria-label="Previous screenshot"><ArrowLeft size={18} /></button><span aria-live="polite">{index + 1} / {images.length}</span><button type="button" className="icon-button" disabled={index === images.length - 1} onClick={() => select(index + 1)} aria-label="Next screenshot"><ArrowRight size={18} /></button></div>}
     {expanded && <ImagePreview image={image} onClose={() => setExpanded(false)} />}
   </section>;
 }
@@ -29,7 +30,7 @@ export default function ProjectDetails({ project, onClose }: { project: Project;
   const gallery = details.gallery?.filter((image) => validMediaUrl(image.url)) ?? [];
   return <Modal kind="details" labelId="details-title" onClose={onClose}>
     <motion.section className="details-panel" initial={{ y: 30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 20, opacity: 0 }}>
-      <button className="icon-button details-close" onClick={onClose} aria-label="Close details"><X size={20} /></button>
+      <button type="button" className="icon-button details-close" onClick={onClose} aria-label="Close details"><X size={20} /></button>
       <h2 id="details-title">{project.title}</h2>
       {project.description && <><h3>Overview</h3><p>{project.description}</p></>}
       {details.problem && <><h3>Problem</h3><p>{details.problem}</p></>}

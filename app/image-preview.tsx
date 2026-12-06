@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useId } from "react";
 import { X } from "lucide-react";
 import Modal from "./modal";
@@ -10,7 +11,11 @@ export default function ImagePreview({ image, onClose }: { image: { url: string;
     <button type="button" className="icon-button image-viewer-close" onClick={onClose} aria-label="Close image preview"><X size={22} /></button>
     <figure className="image-viewer">
       <span id={labelId} className="sr-only">{image.alt}</span>
-      <img src={image.url} alt={image.alt} decoding="async" />
+      <div className="image-viewer-stage">
+        {image.url.startsWith("/")
+          ? <Image src={image.url} alt={image.alt} fill sizes="100vw" style={{ objectFit: "contain" }} />
+          : <img src={image.url} alt={image.alt} decoding="async" />}
+      </div>
       {image.caption && <figcaption>{image.caption}</figcaption>}
     </figure>
   </Modal>;

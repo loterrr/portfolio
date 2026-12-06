@@ -14,6 +14,16 @@ const nextConfig: NextConfig = {
   images: {
     formats: ["image/avif", "image/webp"],
   },
+  async redirects() {
+    return [
+      {
+        source: "/",
+        has: [{ type: "query", key: "project", value: "(?<slug>[^/]+)" }],
+        destination: "/projects/:slug",
+        permanent: false,
+      },
+    ];
+  },
   async headers() {
     return [
       {

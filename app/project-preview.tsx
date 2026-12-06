@@ -1,7 +1,8 @@
 "use client";
 
+import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Code2, ImageIcon, Maximize2 } from "lucide-react";
+import { ImageIcon, Maximize2, Pause, Play } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import type { Project } from "@/lib/portfolio";
 import { validMediaUrl } from "@/lib/urls";
@@ -16,6 +17,7 @@ export default function ProjectPreview({ project, active }: { project: Project; 
   const [index, setIndex] = useState(0);
   const [direction, setDirection] = useState(1);
   const reduceMotion = useReducedMotion();
+  const [paused, setPaused] = useState(() => Boolean(reduceMotion));
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [held, setHeld] = useState(false);
@@ -24,16 +26,18 @@ export default function ProjectPreview({ project, active }: { project: Project; 
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [loadedUrls, setLoadedUrls] = useState<string[]>([]);
   const image = images[index];
-  const recordImage = useCallback((element: HTMLImageElement | null) => {
+  const recordImage = useCallback((element: HTMLImageElement | null, url: string) => {
     if (!element?.complete) return;
-    const url = element.getAttribute("src");
-    if (!url) return;
     if (element.naturalWidth > 0) setLoadedUrls((current) => current.includes(url) ? current : [...current, url]);
     else setFailedUrl(url);
   }, []);
 
   useEffect(() => {
-    if (!active || expanded || hovered || focused || held || images.length < 2 || (!loadedUrls.includes(image.url) && failedUrl !== image.url)) return;
+    if (reduceMotion) setPaused(true);
+  }, [reduceMotion]);
+
+  useEffect(() => {
+    if (!active || paused || expanded || hovered || focused || held || images.length < 2 || (!loadedUrls.includes(image.url) && failedUrl !== image.url)) return;
     const timer = window.setInterval(() => {
       if (!document.hidden) {
         setDirection(1);
@@ -41,7 +45,7 @@ export default function ProjectPreview({ project, active }: { project: Project; 
       }
     }, 3000);
     return () => window.clearInterval(timer);
-  }, [active, expanded, hovered, focused, held, images.length, index, image?.url, loadedUrls, failedUrl]);
+  }, [active, paused, expanded, hovered, focused, held, images.length, index, image?.url, loadedUrls, failedUrl]);
 
   function move(direction: number) {
     setDirection(direction);
@@ -92,14 +96,23 @@ export default function ProjectPreview({ project, active }: { project: Project; 
     {image ? failedUrl === image.url
       ? <div className="reel-preview-empty"><ImageIcon size={34} /><span>Image unavailable</span></div>
       : <AnimatePresence initial={false} custom={direction}>
-        <motion.img ref={recordImage} key={image.url} className="preview-image" src={image.url} alt={image.alt} draggable={false} loading={active ? "eager" : "lazy"} decoding="async" onLoad={(event) => recordImage(event.currentTarget)} onError={() => setFailedUrl(image.url)}
+        <motion.div key={image.url} className="preview-slide"
           custom={direction}
           variants={{ enter: (step: number) => ({ x: step > 0 ? "100%" : "-100%" }), visible: { x: "0%" }, exit: (step: number) => ({ x: step > 0 ? "-100%" : "100%" }) }}
           initial={reduceMotion ? false : "enter"} animate="visible" exit={reduceMotion ? { x: "0%" } : "exit"}
-          transition={{ duration: reduceMotion ? 0 : 0.3, ease: "easeOut" }} />
+          transition={{ duration: reduceMotion ? 0 : 0.3, ease: "easeOut" }}>
+          {image.url.startsWith("/")
+            ? <Image ref={(el) => recordImage(el, image.url)} src={image.url} alt={image.alt} fill sizes="(max-width: 699px) 100vw, 960px" style={{ objectFit: "contain" }} draggable={false} loading={active ? "eager" : "lazy"} onLoad={(event) => recordImage(event.currentTarget, image.url)} onError={() => setFailedUrl(image.url)} />
+            : <img ref={(el) => recordImage(el, image.url)} className="preview-image" src={image.url} alt={image.alt} draggable={false} loading={active ? "eager" : "lazy"} decoding="async" onLoad={(event) => recordImage(event.currentTarget, image.url)} onError={() => setFailedUrl(image.url)} />}
+        </motion.div>
       </AnimatePresence>
-      : <div className="reel-preview-empty"><Code2 size={34} /><span>Project preview</span></div>}
+      : <div className="cover-placeholder">
+          <span className="cover-placeholder-type">{project.project_type || project.category || "Project"}</span>
+          <strong className="cover-placeholder-title">{project.title}</strong>
+          <span className="cover-placeholder-stack">{project.tech_stack.slice(0, 3).join(" · ")}</span>
+        </div>}
     {active && image && failedUrl !== image.url && !loadedUrls.includes(image.url) && <LoadingFeedback key={image.url} label="Loading preview" className="preview-loading" />}
+    {images.length > 1 && image && failedUrl !== image.url && <button type="button" className="icon-button preview-pause" aria-label={paused ? "Resume preview slideshow" : "Pause preview slideshow"} aria-pressed={paused} title={paused ? "Play slideshow" : "Pause slideshow"} onClick={() => setPaused((value) => !value)}>{paused ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}</button>}
     {image && failedUrl !== image.url && <button type="button" className="icon-button preview-expand" aria-label="Expand image preview" title="View full image" onClick={() => setExpanded(true)}><Maximize2 size={18} /></button>}
     {images.length > 1 && <>
       <div className="preview-dots" role="group" aria-label="Choose preview">{images.map((item, position) => <button type="button" key={item.url} className="preview-dot" aria-label={`Show preview ${position + 1} of ${images.length}`} aria-current={index === position ? "true" : undefined} onClick={() => { setDirection(position > index ? 1 : -1); setIndex(position); }}><span /></button>)}</div>

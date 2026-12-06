@@ -38,3 +38,9 @@ test("returning to the profile always lands on the Projects tab", () => {
   assert.equal(profileProjectsUrl(new URLSearchParams("tab=Projects&project=peer-drop&category=Web")), "/?tab=Projects&category=Web");
   assert.equal(profileProjectsUrl(new URLSearchParams()), "/?tab=Projects");
 });
+
+test("project and profile URLs preserve search query q alongside filters", () => {
+  const params = new URLSearchParams("tab=Projects&category=Web&q=flower");
+  assert.equal(projectReelUrl("flower4you", params), "/projects/flower4you?category=Web&q=flower");
+  assert.equal(profileProjectsUrl(new URLSearchParams("category=Web&q=flower")), "/?tab=Projects&category=Web&q=flower");
+});

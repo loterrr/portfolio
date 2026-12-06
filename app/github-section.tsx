@@ -47,20 +47,24 @@ function GithubContent({ stats }: { stats: GithubStats }) {
           {profileUrl && <a className="text-link" href={profileUrl} target="_blank" rel="noopener noreferrer">View profile <ArrowUpRight size={14} /></a>}
         </div>
       </div>
-      <div className="github-months" aria-hidden="true" style={{ gridTemplateColumns: `repeat(${stats.weeks.length}, minmax(0, 1fr))` }}>
-        {labels.map((item) => <span key={`${item.label}-${item.column}`} style={{ gridColumnStart: item.column + 1 }}>{item.label}</span>)}
-      </div>
-      <div className="github-calendar">
-        <div className="github-day-labels" aria-hidden="true">{DAY_LABELS.map((label, index) => <span key={index}>{label}</span>)}</div>
-        <div className="github-weeks" role="img" aria-label={`${formatNumber(stats.contributions.total)} contributions in the last 12 months. Darker squares mean more contributions.`}>
-          {stats.weeks.map((week, weekIndex) => <div className="github-week" key={weekIndex}>
-            {Array.from({ length: 7 }, (_, weekday) => {
-              const day = week.days.find((item) => item.weekday === weekday);
-              return day
-                ? <span className={`github-day level-${day.level}`} key={day.date} title={`${formatNumber(day.count)} ${day.count === 1 ? "contribution" : "contributions"} on ${formatDate(day.date)}`} />
-                : <span className="github-day is-empty" key={`${weekIndex}-${weekday}`} />;
-            })}
-          </div>)}
+      <div className="github-calendar-wrap">
+        <div className="github-calendar-inner">
+          <div className="github-months" aria-hidden="true" style={{ gridTemplateColumns: `repeat(${stats.weeks.length}, minmax(0, 1fr))` }}>
+            {labels.map((item) => <span key={`${item.label}-${item.column}`} style={{ gridColumnStart: item.column + 1 }}>{item.label}</span>)}
+          </div>
+          <div className="github-calendar">
+            <div className="github-day-labels" aria-hidden="true">{DAY_LABELS.map((label, index) => <span key={index}>{label}</span>)}</div>
+            <div className="github-weeks" role="img" aria-label={`${formatNumber(stats.contributions.total)} contributions in the last 12 months. Darker squares mean more contributions.`}>
+              {stats.weeks.map((week, weekIndex) => <div className="github-week" key={weekIndex}>
+                {Array.from({ length: 7 }, (_, weekday) => {
+                  const day = week.days.find((item) => item.weekday === weekday);
+                  return day
+                    ? <span className={`github-day level-${day.level}`} key={day.date} title={`${formatNumber(day.count)} ${day.count === 1 ? "contribution" : "contributions"} on ${formatDate(day.date)}`} />
+                    : <span className="github-day is-empty" key={`${weekIndex}-${weekday}`} />;
+                })}
+              </div>)}
+            </div>
+          </div>
         </div>
       </div>
       <div className="github-legend" aria-hidden="true"><span>Less</span>{[0, 1, 2, 3, 4].map((level) => <span className={`github-day level-${level}`} key={level} />)}<span>More</span></div>
@@ -107,7 +111,7 @@ export default function GithubSection({ initialStats }: { initialStats: GithubSt
       <div><strong>Live GitHub activity is unavailable.</strong><p>Browse the profile directly, or try again in a moment.</p></div>
       <div className="github-fallback-actions">
         {profileUrl && <a className="text-link" href={profileUrl} target="_blank" rel="noopener noreferrer">View profile <ArrowUpRight size={14} /></a>}
-        <button className="text-link" onClick={() => { setState({ status: "loading" }); setAttempt((value) => value + 1); }}><RefreshCw size={14} /> Try again</button>
+        <button type="button" className="text-link" onClick={() => { setState({ status: "loading" }); setAttempt((value) => value + 1); }}><RefreshCw size={14} /> Try again</button>
       </div>
     </div>}
     {state.status === "ready" && <GithubContent stats={state.data} />}

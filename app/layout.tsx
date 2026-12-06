@@ -6,7 +6,7 @@ import { getSiteUrl } from "@/lib/site-url";
 import "./globals.css";
 
 const geist = localFont({ src: "../public/fonts/geist-latin.woff2", variable: "--font-geist", display: "swap", weight: "100 900" });
-const editorial = localFont({ src: "../public/fonts/instrument-serif-latin.ttf", variable: "--font-editorial", display: "swap", weight: "400", preload: false });
+const editorial = localFont({ src: "../public/fonts/instrument-serif-latin.woff", variable: "--font-editorial", display: "swap", weight: "400", preload: true });
 const siteDescription = "Junior full-stack web developer building full-stack web applications, mobile apps, and offline AI systems.";
 
 export const metadata: Metadata = {

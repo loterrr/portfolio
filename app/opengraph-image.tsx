@@ -7,7 +7,7 @@ export const alt = `${profile.name} — ${profile.role}`;
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
-const editorialFont = readFile(join(process.cwd(), "public/fonts/instrument-serif-latin.ttf"));
+const editorialFont = readFile(join(process.cwd(), "public/fonts/instrument-serif-latin.woff"));
 const avatarFile = readFile(join(process.cwd(), "public/media/luther-profile.png"), "base64");
 
 export default async function OpenGraphImage() {

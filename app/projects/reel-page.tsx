@@ -20,6 +20,7 @@ export default function ProjectReelPage({ selected }: { selected: Project }) {
   const [contactOpen, setContactOpen] = useState(false);
   const category = reconcileCategory(projects, activeProject.slug, searchParams.get("category") ?? "");
   const technology = reconcileTechnology(projects, activeProject.slug, searchParams.get("technology") ?? "");
+  const q = searchParams.get("q") ?? "";
   const params = new URLSearchParams(searchParams.toString());
   if (category) params.set("category", category);
   else params.delete("category");
@@ -36,14 +37,17 @@ export default function ProjectReelPage({ selected }: { selected: Project }) {
     const filters = new URLSearchParams();
     if (category) filters.set("category", category);
     if (technology) filters.set("technology", technology);
+    if (q) filters.set("q", q);
     window.history.replaceState(null, "", projectReelUrl(project.slug, filters));
-  }, [category, technology]);
+  }, [category, q, technology]);
 
   const totalLikes = reactions.interactions.reduce((sum, item) => sum + item.like_count, 0);
+  const exitHref = profileProjectsUrl(params);
   return <MotionConfig reducedMotion="user">
     <main className="app-frame reel-layout">
-      <ProfilePanel totalLikes={totalLikes} onContact={() => setContactOpen(true)} />
-      <div className="content-panel"><Reels selected={activeProject} category={category} technology={technology} reactions={reactions} onSelect={select} onExit={() => router.replace(profileProjectsUrl(params), { scroll: false })} /></div>
+      <a className="skip-link" href="#reel-content">Skip to project reel</a>
+      <ProfilePanel totalLikes={totalLikes} headingLevel="p" onContact={() => setContactOpen(true)} />
+      <div className="content-panel"><Reels selected={activeProject} category={category} technology={technology} reactions={reactions} exitHref={exitHref} onSelect={select} onExit={() => router.replace(exitHref, { scroll: false })} /></div>
       <AnimatePresence>{contactOpen && <ContactPanel onClose={() => setContactOpen(false)} />}</AnimatePresence>
     </main>
   </MotionConfig>;

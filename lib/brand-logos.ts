@@ -2,7 +2,7 @@ export const brandLogos: Record<string, string> = {
   github: "github", linkedin: "linkedin", react: "react", "next.js": "nextjs",
   typescript: "typescript", javascript: "javascript", html5: "html5", css3: "css3",
   "tailwind css": "tailwindcss", bootstrap: "bootstrap", jquery: "jquery",
-  zustand: "zustand", postcss: "postcss", "radix ui": "radixui",
+  postcss: "postcss", "radix ui": "radixui",
   "lucide react": "lucide", "framer motion": "framermotion", webrtc: "webrtc",
   "node.js": "nodejs", fastify: "fastify", fastapi: "fastapi", "express.js": "express",
   php: "php", python: "python", prisma: "prisma", supabase: "supabase",

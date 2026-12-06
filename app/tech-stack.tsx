@@ -16,7 +16,7 @@ export default function TechStack({ groups, onSelect }: {
   return <>
     <div className="section-head"><div><h2>Tech stack</h2><p>My main technologies. Select one to explore its projects.</p></div></div>
     <div className="filters" role="group" aria-label="Technology platform">
-      {(["Web", "Mobile"] as const).map((item) => <button key={item} className={platform === item ? "selected" : ""} aria-pressed={platform === item} onClick={() => setPlatform(item)}>{item === "Mobile" ? "Mobile / App" : "Web"}</button>)}
+      {(["Web", "Mobile"] as const).map((item) => <button type="button" key={item} className={platform === item ? "selected" : ""} aria-pressed={platform === item} onClick={() => setPlatform(item)}>{item === "Mobile" ? "Mobile / App" : "Web"}</button>)}
     </div>
     <div className="technology-groups">{groups.map((group, index) => {
       const technologies = group.technologies.filter((technology) => technologyPlatform(technology.name) === platform);
@@ -29,14 +29,19 @@ export default function TechStack({ groups, onSelect }: {
           const countLabel = technology.projectCount > 0
             ? `${technology.projectCount} published ${technology.projectCount === 1 ? "project" : "projects"}`
             : workflow ? "Used in workflow" : "No linked projects";
-          return <button
-            className="technology-card" key={technology.name} disabled={technology.projectCount === 0} onClick={() => onSelect(technology.name, platform)}
-            aria-label={technology.projectCount === 0 ? `${technology.name}: ${workflow ? "used in workflow, no linked projects" : "no linked projects yet"}` : `View projects using ${technology.name}: ${technology.projectCount} published ${technology.projectCount === 1 ? "project" : "projects"}`}
-          >
+          const content = <>
             <span className="technology-icon" aria-hidden="true"><BrandLogo name={technology.name} size={24} fallback={<Icon size={22} strokeWidth={1.5} />} /></span>
             <strong>{technology.name}</strong>
             <span className="technology-count">{countLabel}</span>
-          </button>;
+          </>;
+          if (technology.projectCount === 0) {
+            return <div className="technology-card technology-card-static" key={technology.name}>{content}</div>;
+          }
+          return <button
+            type="button"
+            className="technology-card" key={technology.name} onClick={() => onSelect(technology.name, platform)}
+            aria-label={`View projects using ${technology.name}: ${technology.projectCount} published ${technology.projectCount === 1 ? "project" : "projects"}`}
+          >{content}</button>;
         })}</div>
       </section>;
     })}</div>

@@ -35,12 +35,11 @@ export type Project = {
 export const profile = {
   name: "Luther John Allen Concepcion",
   handle: "@loter",
-  role: "Junior Full Stack Web Developer",
-  bio: "Computer Science student and freelance web developer building full-stack applications and offline AI systems. Open to junior developer roles and internships.",
+  role: "Full-Stack Web Developer",
+  bio: "Computer Science student and freelance web developer building full-stack applications and offline AI systems.",
   available: true as boolean | null,
   email: "lutherjohnallen@gmail.com",
   avatarUrl: "/media/luther-profile.png",
-  bannerUrl: "/media/cover-banner.png",
   resumeUrl: "/documents/luther-john-allen-concepcion-cv.pdf",
   socialLinks: {
     github: "https://github.com/loterrr",
