@@ -103,7 +103,8 @@ export function createInteractionApi(database: () => InteractionDatabase | Promi
       let headers;
       if (!id || !(await db.hasVisitor(id))) {
         id = await db.createVisitor();
-        const secure = new URL(request.url).protocol === "https:" ? "; Secure" : "";
+        const isHttps = new URL(request.url).protocol === "https:" || request.headers.get("x-forwarded-proto") === "https";
+        const secure = isHttps ? "; Secure" : "";
         headers = { "Set-Cookie": `${cookieName}=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000${secure}` };
       }
       return json({ interactions: await db.listInteractions(id) }, 200, headers);

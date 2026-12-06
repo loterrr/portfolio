@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -56,7 +57,11 @@ function ProjectCard({ project, interaction, href }: { project: Project; interac
     <Link href={href} prefetch={true} className="project-card-link">
       <motion.div className="project-card" whileHover={{ y: -4 }} whileTap={{ scale: 0.99 }}>
         <div className="project-cover">
-          {project.thumbnail_url && <img src={project.thumbnail_url} alt={`${project.title} preview`} loading="lazy" decoding="async" />}
+          {project.thumbnail_url && (
+            project.thumbnail_url.startsWith("/")
+              ? <Image src={project.thumbnail_url} alt={`${project.title} preview`} fill sizes="(max-width: 699px) 50vw, (max-width: 1179px) 380px, 280px" />
+              : <img src={project.thumbnail_url} alt={`${project.title} preview`} loading="lazy" decoding="async" />
+          )}
           {!project.thumbnail_url && <div className="cover-placeholder"><Code2 size={24} /><span>Project preview</span></div>}
           {project.featured && <span className="featured-label">Featured</span>}
           <span className="card-open"><ArrowRight size={17} /></span>
@@ -140,7 +145,7 @@ function CommentDrawer({ project, count, onClose }: { project: Project; count?: 
         </div>
         <form className="comment-form" onSubmit={submit}>
           <label>Display name<input value={name} onChange={(event) => setName(event.target.value)} minLength={2} maxLength={40} autoComplete="nickname" required /></label>
-          <label>Your comment<textarea value={body} onChange={(event) => setBody(event.target.value)} maxLength={1000} rows={4} required /></label>
+          <label>Your comment<textarea value={body} onChange={(event) => setBody(event.target.value)} minLength={8} maxLength={1000} rows={4} required /></label>
           <label className="honeypot" aria-hidden="true">Website<input tabIndex={-1} value={website} onChange={(event) => setWebsite(event.target.value)} /></label>
           <button className="button button-primary" type="submit" disabled={saving}>{saving ? "Submitting…" : "Submit comment"} <ArrowRight size={16} /></button>
           {saving && <LoadingFeedback label="Submitting comment" />}
@@ -396,15 +401,6 @@ export default function Portfolio({ githubStats }: { githubStats: GithubStats | 
     targetParams.set("technology", next);
     router.push(projectsFeedUrl(targetParams), { scroll: false });
   }
-
-  useEffect(() => {
-    // Prefetch project reel routes so navigation is instant
-    for (const project of projects) {
-      if (project.status === "published") {
-        router.prefetch(projectReelUrl(project.slug, new URLSearchParams(category ? { category } : {})));
-      }
-    }
-  }, [category, router]);
 
   const totalLikes = reactions.ready ? reactions.interactions.reduce((sum, item) => sum + item.like_count, 0) : 0;
 

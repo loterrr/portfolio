@@ -1,16 +1,32 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { Analytics } from "@vercel/analytics/next";
+import { profile } from "@/lib/portfolio";
+import { getSiteUrl } from "@/lib/site-url";
 import "./globals.css";
 
 const geist = localFont({ src: "../public/fonts/geist-latin.woff2", variable: "--font-geist", display: "swap", weight: "100 900" });
 const editorial = localFont({ src: "../public/fonts/instrument-serif-latin.ttf", variable: "--font-editorial", display: "swap", weight: "400", preload: false });
+const siteDescription = "Junior full-stack web developer building full-stack web applications, mobile apps, and offline AI systems.";
 
 export const metadata: Metadata = {
-  title: "Luther John Allen Concepcion",
-  description: "A project-first portfolio for a developer.",
-  icons: {
-    icon: "/favicon.svg",
+  metadataBase: getSiteUrl(),
+  title: {
+    default: profile.name,
+    template: `%s | ${profile.name}`,
+  },
+  description: siteDescription,
+  openGraph: {
+    type: "website",
+    siteName: profile.name,
+    title: profile.name,
+    description: siteDescription,
+    url: "/",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: profile.name,
+    description: siteDescription,
   },
 };
 

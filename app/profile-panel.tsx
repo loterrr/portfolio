@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { BriefcaseBusiness, Code2, Globe2, Mail } from "lucide-react";
 import { profile, projects, technologies } from "@/lib/portfolio";
 import { buildTechnologyGroups } from "@/lib/technologies";
@@ -22,7 +23,7 @@ export default function ProfilePanel({ totalLikes, onContact }: { totalLikes: nu
           <ProfileCover />
 
           <section className="profile-intro">
-            <div className="profile-avatar"><img src={profile.avatarUrl} alt={`${profile.name} profile photo`} width={72} height={72} decoding="async" /></div>
+            <div className="profile-avatar">{profile.avatarUrl.startsWith("/") ? <Image src={profile.avatarUrl} alt={`${profile.name} profile photo`} width={76} height={76} preload={true} /> : <img src={profile.avatarUrl} alt={`${profile.name} profile photo`} width={72} height={72} decoding="async" />}</div>
             <div className="profile-copy"><h1>{profile.name}</h1><p className="handle">{profile.handle}</p><p className="role">{profile.role}</p><span className={`availability ${profile.available === true ? "available" : ""}`}><span />{profile.available === null ? "Availability not set" : profile.available ? "Open to opportunities" : "Currently focused"}</span></div>
           </section>
 

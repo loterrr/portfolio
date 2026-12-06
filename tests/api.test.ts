@@ -109,3 +109,14 @@ test("an internal localhost URL cannot disguise a remote moderation Host", async
     assert.equal(response.status, 403);
   } finally { db.close(); }
 });
+
+test("visitor cookie sets Secure when forwarded over HTTPS", async () => {
+  const { db, api } = setup("production");
+  try {
+    const response = await api.getInteractions(new Request("http://127.0.0.1:3000/api/interactions", {
+      headers: { "x-forwarded-proto": "https" },
+    }));
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("set-cookie")!, /; Secure\b/);
+  } finally { db.close(); }
+});

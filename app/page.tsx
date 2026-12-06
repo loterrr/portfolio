@@ -9,7 +9,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
   const params = routeSearchParams(await searchParams);
   const legacyProject = params.get("project");
   if (legacyProject) redirect(projectReelUrl(legacyProject, params));
-  const githubStats = await getGithubStats();
+  const githubStats = params.get("tab") === "GitHub" ? await getGithubStats() : null;
   return (
     <Suspense fallback={<PageLoading />}>
       <Portfolio githubStats={githubStats} />
