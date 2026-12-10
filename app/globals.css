@@ -256,6 +256,19 @@ button.tag::after { content: ""; position: absolute; inset: -9px -4px; }
 .github-fallback-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding-top: 13px; border-top: 1px solid var(--line); }
 .github-fallback-actions .text-link { margin: 0; font-size: 13px; }
 .github-fallback-mark { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; color: var(--inverse); background: var(--ink); font-size: 10px; font-weight: 700; }
+.github-skel-bar { display: block; border-radius: 5px; background: var(--surface-3); animation: skeleton-pulse 1.4s ease-in-out infinite; }
+.github-skel-title { width: 156px; height: 20px; }
+.github-skel-date { width: 140px; height: 14px; margin-top: 6px; }
+.github-skel-pill { width: 68px; height: 22px; border-radius: 999px; }
+.github-skel-months { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; }
+.github-skel-months span { display: block; width: 22px; height: 10px; border-radius: 3px; background: var(--surface-3); animation: skeleton-pulse 1.4s ease-in-out infinite; }
+.github-skel-grid { flex: 1; min-width: 0; aspect-ratio: 53 / 7; border-radius: 4px; background-color: rgba(var(--tone-rgb), .09); background-image: repeating-linear-gradient(to right, transparent 0, transparent calc(100% / 53 - 2px), var(--bg) calc(100% / 53 - 2px), var(--bg) calc(100% / 53)), repeating-linear-gradient(to bottom, transparent 0, transparent calc(100% / 7 - 2px), var(--bg) calc(100% / 7 - 2px), var(--bg) calc(100% / 7)); animation: skeleton-pulse 1.4s ease-in-out infinite; }
+.github-skel-num { position: relative; color: transparent; user-select: none; }
+.github-skel-num::after { content: ""; position: absolute; left: 0; top: 50%; width: 58px; height: 0.82em; border-radius: 5px; background: var(--surface-3); transform: translateY(-50%); animation: skeleton-pulse 1.4s ease-in-out infinite; }
+.github-skel-pulse { animation: skeleton-pulse 1.4s ease-in-out infinite; }
+.github-skel-dot { background: var(--surface-3); animation: skeleton-pulse 1.4s ease-in-out infinite; }
+.github-skel-lang { height: 13px; }
+.github-skel-pct { width: 28px; height: 12px; }
 .section-empty { padding: 30px 0; color: var(--muted); font-size: 15px; }
 .timeline-item ul { max-width: 68ch; padding-left: 18px; color: var(--muted); font-size: 14px; }
 .case-gallery figure { margin: 12px 0; }
@@ -543,6 +556,7 @@ body:has(dialog[open]) { overflow: hidden; }
   .button:hover, .project-card:hover .project-cover img, .project-card:hover .card-arrow, .rail-action:hover:not(:disabled), .rail-action.is-liked .rail-icon { transform: none !important; }
   .tabs button::after { transition: none !important; }
   .pendulum-stage, .pendulum-layer, .pendulum-handle { transition: none !important; animation: none !important; }
+  .github-skel-bar, .github-skel-months span, .github-skel-grid, .github-skel-num::after, .github-skel-pulse, .github-skel-dot { animation: none !important; }
 }
 
 .brand-logo { display: inline-block; flex-shrink: 0; object-fit: contain; vertical-align: middle; }

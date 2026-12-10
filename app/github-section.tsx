@@ -5,7 +5,8 @@ import { ArrowUpRight, RefreshCw } from "lucide-react";
 import type { GithubStats } from "@/lib/github";
 import { profile } from "@/lib/portfolio";
 import BrandLogo from "./brand-logo";
-import LoadingFeedback from "./loading-feedback";
+
+let cachedGithubStats: GithubStats | null = null;
 
 type State =
   | { status: "ready"; data: GithubStats }
@@ -83,20 +84,88 @@ function GithubContent({ stats }: { stats: GithubStats }) {
   </>;
 }
 
+function GithubSkeleton() {
+  const [seconds, setSeconds] = useState(0);
+  const profileUrl = profile.socialLinks.github;
+
+  useEffect(() => {
+    const started = Date.now();
+    const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return <div className="github-skeleton" role="status" aria-busy="true" aria-label="Loading GitHub activity">
+    <div className="github-panel">
+      <div className="github-panel-head">
+        <div>
+          <span className="github-skel-bar github-skel-title" aria-hidden="true" />
+          <span className="github-skel-bar github-skel-date" aria-hidden="true" />
+        </div>
+        <div className="github-panel-actions">
+          <span className="github-skel-bar github-skel-pill" aria-hidden="true" />
+          {profileUrl && <a className="text-link" href={profileUrl} target="_blank" rel="noopener noreferrer">View profile <ArrowUpRight size={14} /></a>}
+        </div>
+      </div>
+      <div className="github-calendar-wrap">
+        <div className="github-calendar-inner">
+          <div className="github-months github-skel-months" aria-hidden="true">
+            {Array.from({ length: 12 }, (_, index) => <span key={index} />)}
+          </div>
+          <div className="github-calendar">
+            <div className="github-day-labels" aria-hidden="true">{DAY_LABELS.map((label, index) => <span key={index}>{label}</span>)}</div>
+            <div className="github-skel-grid" aria-hidden="true" />
+          </div>
+        </div>
+      </div>
+      <div className="github-legend" aria-hidden="true"><span>Less</span>{[0, 1, 2, 3, 4].map((level) => <span className={`github-day level-${level}`} key={level} />)}<span>More</span></div>
+    </div>
+    <div className="github-stat-grid">
+      {["Contributions", "Active days", "Longest streak", "Public repos"].map((label) => (
+        <div className="github-stat" key={label}>
+          <strong className="github-skel-num" aria-hidden="true">&nbsp;</strong>
+          <span>{label}</span>
+        </div>
+      ))}
+    </div>
+    <div className="github-languages">
+      <h3>Top languages</h3>
+      <div className="github-language-bar github-skel-pulse" aria-hidden="true" />
+      <ul className="github-language-list" aria-hidden="true">
+        {[64, 78, 54, 70, 58, 48].map((width, index) => (
+          <li key={index}>
+            <span className="github-language-dot github-skel-dot" />
+            <span className="github-skel-bar github-skel-lang" style={{ width: `${width}px` }} />
+            <em className="github-skel-bar github-skel-pct" />
+          </li>
+        ))}
+      </ul>
+    </div>
+    {seconds >= 10 && <div className="loading-detail">
+      <progress aria-label="Loading GitHub activity" />
+      <p>Loading GitHub activity — {seconds}s elapsed. Time remaining unavailable.</p>
+    </div>}
+  </div>;
+}
+
 export default function GithubSection({ initialStats }: { initialStats: GithubStats | null }) {
-  const [state, setState] = useState<State>(initialStats ? { status: "ready", data: initialStats } : { status: "loading" });
+  const seed = initialStats ?? cachedGithubStats;
+  const [state, setState] = useState<State>(() => seed ? { status: "ready", data: seed } : { status: "loading" });
   const [attempt, setAttempt] = useState(0);
   const profileUrl = profile.socialLinks.github;
 
   useEffect(() => {
-    if (initialStats && attempt === 0) return;
+    const seeded = initialStats ?? cachedGithubStats;
+    if (seeded && attempt === 0) return;
     const controller = new AbortController();
     fetch("/api/github", { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]), cache: "no-store" })
       .then(async (response) => {
         if (!response.ok) throw new Error("unavailable");
         return await response.json() as GithubStats;
       })
-      .then((data) => setState({ status: "ready", data }))
+      .then((data) => {
+        cachedGithubStats = data;
+        setState({ status: "ready", data });
+      })
       .catch(() => {
         if (!controller.signal.aborted) setState({ status: "unavailable" });
       });
@@ -105,7 +174,7 @@ export default function GithubSection({ initialStats }: { initialStats: GithubSt
 
   return <>
     <div className="section-head"><div><h2>GitHub</h2><p>Contributions and public repositories from the last 12 months.</p></div></div>
-    {state.status === "loading" && <LoadingFeedback key={attempt} label="Loading GitHub activity" />}
+    {state.status === "loading" && <GithubSkeleton key={attempt} />}
     {state.status === "unavailable" && <div className="github-panel github-fallback">
       <BrandLogo name="GitHub" size={24} fallback={<span className="github-fallback-mark">GH</span>} />
       <div><strong>Live GitHub activity is unavailable.</strong><p>Browse the profile directly, or try again in a moment.</p></div>
