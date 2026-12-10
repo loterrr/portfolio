@@ -21,9 +21,11 @@ export function loadComments(projectId: string, before?: string | null) {
   return interactionRequest<CommentPage>(`comments?${params}`);
 }
 
+let cachedInteractions: ProjectInteraction[] | null = null;
+
 export function useInteractions() {
-  const [interactions, setInteractions] = useState<ProjectInteraction[]>([]);
-  const [ready, setReady] = useState(false);
+  const [interactions, setInteractions] = useState<ProjectInteraction[]>(() => cachedInteractions ?? []);
+  const [ready, setReady] = useState(() => cachedInteractions !== null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState<string | null>(null);
   const version = useRef(0);
@@ -35,6 +37,7 @@ export function useInteractions() {
     try {
       const result = await interactionRequest<{ interactions: ProjectInteraction[] }>("interactions");
       if (requestVersion !== version.current) return;
+      cachedInteractions = result.interactions;
       setInteractions(result.interactions);
       setReady(true);
       setError("");
@@ -63,6 +66,7 @@ export function useInteractions() {
     setError("");
     try {
       const result = await interactionRequest<{ interactions: ProjectInteraction[] }>("interactions", "PUT", { projectId, liked });
+      cachedInteractions = result.interactions;
       setInteractions(result.interactions);
       setError("");
     } catch (error) {

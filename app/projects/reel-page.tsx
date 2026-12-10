@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, MotionConfig } from "motion/react";
-import { projects, type Project } from "@/lib/portfolio";
+import { profile, projects, type Project } from "@/lib/portfolio";
 import { projectReelUrl, profileProjectsUrl, reconcileCategory } from "@/lib/project-navigation";
 import { reconcileTechnology } from "@/lib/technologies";
 import { useInteractions } from "@/lib/interactions";
@@ -29,6 +29,10 @@ export default function ProjectReelPage({ selected }: { selected: Project }) {
   const canonicalUrl = projectReelUrl(activeProject.slug, params);
 
   useEffect(() => {
+    document.title = `${activeProject.title} | ${profile.name}`;
+  }, [activeProject.title]);
+
+  useEffect(() => {
     const current = searchParams.size ? `${pathname}?${searchParams}` : pathname;
     if (current !== canonicalUrl) router.replace(canonicalUrl, { scroll: false });
   }, [canonicalUrl, pathname, router, searchParams]);
@@ -41,7 +45,7 @@ export default function ProjectReelPage({ selected }: { selected: Project }) {
     window.history.replaceState(null, "", projectReelUrl(project.slug, filters));
   }, [category, q, technology]);
 
-  const totalLikes = reactions.interactions.reduce((sum, item) => sum + item.like_count, 0);
+  const totalLikes = reactions.ready ? reactions.interactions.reduce((sum, item) => sum + item.like_count, 0) : 0;
   const exitHref = profileProjectsUrl(params);
   return <MotionConfig reducedMotion="user">
     <main className="app-frame reel-layout">

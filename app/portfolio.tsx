@@ -60,7 +60,7 @@ function ProjectCard({ project, interaction, href }: { project: Project; interac
         <div className="project-cover">
           {project.thumbnail_url && (
             project.thumbnail_url.startsWith("/")
-              ? <Image src={project.thumbnail_url} alt={`${project.title} preview`} fill sizes="(max-width: 519px) 100vw, (max-width: 699px) 50vw, (max-width: 1179px) 380px, 280px" />
+              ? <Image src={project.thumbnail_url} alt={`${project.title} preview`} fill sizes="(max-width: 699px) 50vw, (max-width: 1179px) 380px, 280px" />
               : <img src={project.thumbnail_url} alt={`${project.title} preview`} loading="lazy" decoding="async" />
           )}
           {!project.thumbnail_url && (
@@ -76,10 +76,10 @@ function ProjectCard({ project, interaction, href }: { project: Project; interac
           <span className="card-category">{project.category || "Project"}</span>
           <div className="card-title-row"><h3>{project.title}</h3><ArrowUpRight size={16} className="card-arrow" aria-hidden="true" /></div>
           <p>{project.summary}</p>
-          {(likeCount > 0 || commentCount > 0) && <div className="card-foot">
-            {likeCount > 0 && <span><Heart size={14} /> {formatCount(likeCount)}</span>}
-            {commentCount > 0 && <span><MessageCircle size={14} /> {formatCount(commentCount)}</span>}
-          </div>}
+          <div className="card-foot">
+            <span><Heart size={14} aria-hidden="true" />{likeCount > 0 ? ` ${formatCount(likeCount)}` : null}</span>
+            {commentCount > 0 && <span><MessageCircle size={14} aria-hidden="true" /> {formatCount(commentCount)}</span>}
+          </div>
         </div>
         <span className="sr-only">Open {project.title} project reel</span>
       </motion.div>
@@ -393,6 +393,7 @@ function PortfolioView({ searchQuery, githubStats }: { searchQuery: string; gith
   const [search, setSearch] = useState(qParam);
   const reactions = useInteractions();
   const [contactOpen, setContactOpen] = useState(false);
+  const contentPanelRef = useRef<HTMLDivElement>(null);
   const reduceMotion = useReducedMotion();
 
   useEffect(() => {
@@ -431,7 +432,24 @@ function PortfolioView({ searchQuery, githubStats }: { searchQuery: string; gith
 
   function openProject(project: Project) { router.push(buildUrl({ project: project.slug, category, tab: "Projects" }), { scroll: false }); }
   function selectTab(next: Tab) {
-    window.history.replaceState(null, "", buildUrl({ tab: next }));
+    if (next !== "Projects") setSearch("");
+    const nextUrl =
+      next === "Projects"
+        ? buildUrl({ tab: next })
+        : buildUrl({ tab: next, category: "", technology: "", q: "" });
+    window.history.replaceState(null, "", nextUrl);
+    const isDesktop = window.matchMedia("(min-width: 1024px)").matches;
+    const panel = contentPanelRef.current;
+    const targetTop = isDesktop
+      ? 0
+      : panel
+        ? Math.max(0, Math.round(panel.getBoundingClientRect().top + window.scrollY))
+        : 0;
+    if (window.scrollY < targetTop - 2) {
+      window.scrollTo({ top: targetTop, behavior: reduceMotion ? "instant" : "smooth" });
+    } else if (window.scrollY > targetTop + 2) {
+      window.scrollTo({ top: targetTop, behavior: "instant" });
+    }
   }
   function selectCategory(next: string) { window.history.replaceState(null, "", buildUrl({ category: next })); }
   function selectTechnology(next: string, platform: "Web" | "Mobile") {
@@ -456,7 +474,7 @@ function PortfolioView({ searchQuery, githubStats }: { searchQuery: string; gith
         <a className="skip-link" href="#portfolio-content">Skip to content</a>
         <ProfilePanel totalLikes={totalLikes} onContact={() => setContactOpen(true)} />
 
-        <div className="content-panel">
+        <div ref={contentPanelRef} className="content-panel">
           <nav className="tabs" aria-label="Portfolio sections">{tabs.map((item) => {
             const Icon = tabIcons[item];
             return <button type="button" key={item} className={tab === item ? "active" : ""} aria-current={tab === item ? "page" : undefined} onClick={() => selectTab(item)}><Icon size={18} aria-hidden="true" /><span>{item}</span></button>;
