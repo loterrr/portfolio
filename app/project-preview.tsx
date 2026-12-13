@@ -8,7 +8,7 @@ import type { Project } from "@/lib/portfolio";
 import { validMediaUrl } from "@/lib/urls";
 import ImagePreview from "./image-preview";
 import LoadingFeedback from "./loading-feedback";
-import { resolveLocalMedia } from "./project-media";
+import { REEL_PREVIEW_SIZES, resolveLocalMedia } from "./project-media";
 
 export default function ProjectPreview({ project, active }: { project: Project; active: boolean }) {
   const images = (project.details.gallery ?? []).filter((image) => validMediaUrl(image.url));
@@ -104,7 +104,7 @@ export default function ProjectPreview({ project, active }: { project: Project; 
           initial={reduceMotion ? false : "enter"} animate="visible" exit={reduceMotion ? { x: "0%" } : "exit"}
           transition={{ duration: reduceMotion ? 0 : 0.3, ease: "easeOut" }}>
           {image.url.startsWith("/")
-            ? <Image ref={(el) => recordImage(el, image.url)} src={localImage ?? image.url} alt={image.alt} fill sizes="(max-width: 699px) 100vw, 960px" style={{ objectFit: "contain" }} draggable={false} loading="eager" placeholder={localImage ? "blur" : "empty"} onLoad={(event) => recordImage(event.currentTarget, image.url)} onError={() => setFailedUrl(image.url)} />
+            ? <Image ref={(el) => recordImage(el, image.url)} src={localImage ?? image.url} alt={image.alt} fill sizes={REEL_PREVIEW_SIZES} style={{ objectFit: "contain" }} draggable={false} loading="eager" placeholder={localImage ? "blur" : "empty"} onLoad={(event) => recordImage(event.currentTarget, image.url)} onError={() => setFailedUrl(image.url)} />
             : <img ref={(el) => recordImage(el, image.url)} className="preview-image" src={image.url} alt={image.alt} draggable={false} loading="eager" decoding="async" onLoad={(event) => recordImage(event.currentTarget, image.url)} onError={() => setFailedUrl(image.url)} />}
         </motion.div>
       </AnimatePresence>

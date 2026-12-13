@@ -1,4 +1,4 @@
-import type { StaticImageData } from "next/image";
+import { getImageProps, type StaticImageData } from "next/image";
 
 import lutherProfile from "@/public/media/luther-profile.png";
 import flower4youHero from "@/public/media/projects/flower4you/flower4you-hero.png";
@@ -80,6 +80,75 @@ const LOCAL_MEDIA: Record<string, StaticImageData> = {
   "/media/projects/togethercam/togethercam-showcase.jpg": togethercamShowcase,
 };
 
+export const REEL_PREVIEW_SIZES = "(max-width: 699px) 100vw, 960px";
+
 export function resolveLocalMedia(url: string): StaticImageData | null {
   return LOCAL_MEDIA[url] ?? null;
+}
+
+let preloadStarted = false;
+
+function preloadSingleMedia(url: string): Promise<void> {
+  return new Promise((resolve) => {
+    const img = new window.Image();
+    img.decoding = "async";
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      img.onload = null;
+      img.onerror = null;
+      resolve();
+    };
+    const timer = window.setTimeout(finish, 15_000);
+    img.onload = finish;
+    img.onerror = finish;
+
+    if (url.startsWith("/")) {
+      const local = resolveLocalMedia(url);
+      const { props } = getImageProps({ src: local ?? url, alt: "", fill: true, sizes: REEL_PREVIEW_SIZES });
+      if (props.sizes) img.sizes = props.sizes;
+      if (props.srcSet) img.srcset = props.srcSet;
+      img.src = props.src;
+    } else {
+      img.src = url;
+    }
+  });
+}
+
+export function preloadProjectMedia(urls: readonly string[]): void {
+  if (typeof window === "undefined" || preloadStarted || urls.length === 0) return;
+  const nav = navigator as Navigator & { connection?: { saveData?: boolean } };
+  if (nav.connection?.saveData) return;
+  preloadStarted = true;
+
+  const queue = [...urls];
+  const run = () => {
+    let cursor = 0;
+    const workerCount = Math.min(4, queue.length);
+    for (let i = 0; i < workerCount; i += 1) {
+      void (async () => {
+        while (cursor < queue.length) {
+          const url = queue[cursor++];
+          await preloadSingleMedia(url);
+        }
+      })();
+    }
+  };
+
+  const schedule = () => {
+    const requestIdle = (window as Window & { requestIdleCallback?: (cb: () => void, options?: { timeout?: number }) => number }).requestIdleCallback;
+    if (requestIdle) {
+      requestIdle(() => run(), { timeout: 1000 });
+    } else {
+      window.setTimeout(run, 150);
+    }
+  };
+
+  if (document.readyState === "complete") {
+    schedule();
+  } else {
+    window.addEventListener("load", schedule, { once: true });
+  }
 }

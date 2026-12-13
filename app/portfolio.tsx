@@ -18,7 +18,7 @@ import {
 import type { GithubStats } from "@/lib/github";
 import { interactionRequest, loadComments, useInteractions } from "@/lib/interactions";
 import type { ProjectComment, ProjectInteraction } from "@/lib/interaction-types";
-import { projectReelUrl, projectsFeedUrl, reconcileCategory } from "@/lib/project-navigation";
+import { collectGalleryMediaUrls, projectReelUrl, projectsFeedUrl, reconcileCategory } from "@/lib/project-navigation";
 import { buildTechnologyGroups, matchesTechnology, reconcileTechnology } from "@/lib/technologies";
 import { resolveSwipeTab, swipeDragOffset } from "@/lib/tab-navigation";
 import { repositoryAvailable, validExternalUrl, validMediaUrl } from "@/lib/urls";
@@ -31,7 +31,7 @@ import ContactPanel from "./contact-panel";
 import BrandLogo from "./brand-logo";
 import ProfilePanel from "./profile-panel";
 import GithubSection, { prefetchGithubStats } from "./github-section";
-import { resolveLocalMedia } from "./project-media";
+import { preloadProjectMedia, resolveLocalMedia } from "./project-media";
 import { AboutSection, ExperienceSection } from "./portfolio-sections";
 
 type Tab = "Projects" | "Tech Stack" | "Experience" | "About" | "GitHub";
@@ -63,7 +63,7 @@ function ProjectCard({ project, interaction, href, index }: { project: Project; 
         <div className="project-cover">
           {project.thumbnail_url && (
             project.thumbnail_url.startsWith("/")
-              ? <Image src={localThumb ?? project.thumbnail_url} alt={`${project.title} preview`} fill sizes="(max-width: 699px) 50vw, (max-width: 1179px) 380px, 280px" loading="eager" fetchPriority={index < 6 ? "high" : "auto"} placeholder={localThumb ? "blur" : "empty"} />
+              ? <Image src={localThumb ?? project.thumbnail_url} alt={`${project.title} preview`} fill sizes="(max-width: 699px) 50vw, (max-width: 1179px) 380px, 280px" loading="eager" fetchPriority={index < 3 ? "high" : "auto"} placeholder={localThumb ? "blur" : "empty"} />
               : <img src={project.thumbnail_url} alt={`${project.title} preview`} loading="eager" decoding="async" />
           )}
           {!project.thumbnail_url && (
@@ -420,6 +420,10 @@ function PortfolioView({ searchQuery, githubStats }: { searchQuery: string; gith
   useEffect(() => {
     if (!githubStats) void prefetchGithubStats();
   }, [githubStats]);
+
+  useEffect(() => {
+    preloadProjectMedia(collectGalleryMediaUrls(projects));
+  }, []);
 
   useEffect(() => {
     const nav = tabsNavRef.current;

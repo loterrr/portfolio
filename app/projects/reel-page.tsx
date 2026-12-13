@@ -4,12 +4,13 @@ import { useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import { profile, projects, type Project } from "@/lib/portfolio";
-import { projectReelUrl, profileProjectsUrl, reconcileCategory } from "@/lib/project-navigation";
+import { collectGalleryMediaUrls, projectReelUrl, profileProjectsUrl, reconcileCategory } from "@/lib/project-navigation";
 import { reconcileTechnology } from "@/lib/technologies";
 import { useInteractions } from "@/lib/interactions";
 import { Reels } from "../portfolio";
 import ProfilePanel from "../profile-panel";
 import ContactPanel from "../contact-panel";
+import { preloadProjectMedia } from "../project-media";
 
 export default function ProjectReelPage({ selected }: { selected: Project }) {
   const router = useRouter();
@@ -31,6 +32,10 @@ export default function ProjectReelPage({ selected }: { selected: Project }) {
   useEffect(() => {
     document.title = `${activeProject.title} | ${profile.name}`;
   }, [activeProject.title]);
+
+  useEffect(() => {
+    preloadProjectMedia(collectGalleryMediaUrls(projects));
+  }, []);
 
   useEffect(() => {
     const current = searchParams.size ? `${pathname}?${searchParams}` : pathname;

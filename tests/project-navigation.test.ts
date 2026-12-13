@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { projectReelUrl, projectsFeedUrl, profileProjectsUrl, reconcileCategory } from "../lib/project-navigation.ts";
+import { collectGalleryMediaUrls, projectReelUrl, projectsFeedUrl, profileProjectsUrl, reconcileCategory } from "../lib/project-navigation.ts";
 
 const catalog = [
   { slug: "one", category: "Web", status: "published" },
@@ -43,4 +43,30 @@ test("project and profile URLs preserve search query q alongside filters", () =>
   const params = new URLSearchParams("tab=Projects&category=Web&q=flower");
   assert.equal(projectReelUrl("flower4you", params), "/projects/flower4you?category=Web&q=flower");
   assert.equal(profileProjectsUrl(new URLSearchParams("category=Web&q=flower")), "/?tab=Projects&category=Web&q=flower");
+});
+
+test("collectGalleryMediaUrls orders published project slides breadth-first and deduplicates", () => {
+  const sample = [
+    {
+      status: "published",
+      thumbnail_url: "/a-thumb.png",
+      details: { gallery: [{ url: "/a-thumb.png" }, { url: "/a-2.png" }] },
+    },
+    {
+      status: "draft",
+      thumbnail_url: "/draft.png",
+      details: { gallery: [{ url: "/draft-2.png" }] },
+    },
+    {
+      status: "published",
+      thumbnail_url: "/b-thumb.png",
+      details: { gallery: [{ url: "/b-1.png" }, { url: "javascript:alert(1)" }, { url: "/a-2.png" }] },
+    },
+  ];
+  assert.deepEqual(collectGalleryMediaUrls(sample), [
+    "/a-thumb.png",
+    "/b-thumb.png",
+    "/a-2.png",
+    "/b-1.png",
+  ]);
 });

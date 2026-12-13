@@ -9,7 +9,7 @@ import { repositoryAvailable, validExternalUrl, validMediaUrl } from "@/lib/urls
 import Modal from "./modal";
 import BrandLogo from "./brand-logo";
 import ImagePreview from "./image-preview";
-import { resolveLocalMedia } from "./project-media";
+import { REEL_PREVIEW_SIZES, resolveLocalMedia } from "./project-media";
 
 function Gallery({ images }: { images: NonNullable<Project["details"]["gallery"]> }) {
   const [index, setIndex] = useState(0);
@@ -21,7 +21,7 @@ function Gallery({ images }: { images: NonNullable<Project["details"]["gallery"]
 
   return <section className="case-gallery" aria-label="Project media gallery">
     <h3>Gallery</h3>
-    <figure>{failed ? <div className="gallery-unavailable"><ImageIcon size={24} /><p>Image unavailable</p></div> : <button type="button" className="gallery-image-button" onClick={() => setExpanded(true)} aria-label={`Open full-size image: ${image.alt}`}>{image.url.startsWith("/") ? <Image key={image.url} src={localImage ?? image.url} alt={image.alt} width={1200} height={800} sizes="(max-width: 699px) 100vw, 680px" loading="eager" placeholder={localImage ? "blur" : "empty"} style={{ width: "100%", height: "auto", maxHeight: "420px", objectFit: "contain" }} onError={() => setFailed(true)} /> : <img key={image.url} src={image.url} alt={image.alt} loading="eager" decoding="async" onError={() => setFailed(true)} />}</button>}{image.caption && <figcaption>{image.caption}</figcaption>}</figure>
+    <figure>{failed ? <div className="gallery-unavailable"><ImageIcon size={24} /><p>Image unavailable</p></div> : <button type="button" className="gallery-image-button" onClick={() => setExpanded(true)} aria-label={`Open full-size image: ${image.alt}`}>{image.url.startsWith("/") ? <Image key={image.url} src={localImage ?? image.url} alt={image.alt} width={1200} height={800} sizes={REEL_PREVIEW_SIZES} loading="eager" placeholder={localImage ? "blur" : "empty"} style={{ width: "100%", height: "auto", maxHeight: "420px", objectFit: "contain" }} onError={() => setFailed(true)} /> : <img key={image.url} src={image.url} alt={image.alt} loading="eager" decoding="async" onError={() => setFailed(true)} />}</button>}{image.caption && <figcaption>{image.caption}</figcaption>}</figure>
     {images.length > 1 && <div className="gallery-navigation"><button type="button" className="icon-button" disabled={index === 0} onClick={() => select(index - 1)} aria-label="Previous screenshot"><ArrowLeft size={18} /></button><span aria-live="polite">{index + 1} / {images.length}</span><button type="button" className="icon-button" disabled={index === images.length - 1} onClick={() => select(index + 1)} aria-label="Next screenshot"><ArrowRight size={18} /></button></div>}
     {expanded && <ImagePreview image={image} onClose={() => setExpanded(false)} />}
   </section>;
