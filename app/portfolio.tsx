@@ -37,6 +37,13 @@ import { AboutSection, ExperienceSection } from "./portfolio-sections";
 type Tab = "Projects" | "Tech Stack" | "Experience" | "About" | "GitHub";
 const tabs: Tab[] = ["Projects", "Tech Stack", "Experience", "About", "GitHub"];
 const tabIcons = { Projects: Code2, "Tech Stack": Layers, Experience: BriefcaseBusiness, About: UserRound, GitHub: GitBranch };
+const tabIconMotion = {
+  Projects: { scale: [1, 1.18, 0.96, 1], rotate: [0, -8, 4, 0], y: [0, -2, 0, 0] },
+  "Tech Stack": { y: [0, -4, 1, 0], scale: [1, 1.14, 0.98, 1] },
+  Experience: { rotate: [0, -12, 10, -4, 0], y: [0, -2, 0, 0, 0] },
+  About: { y: [0, -3.5, 0.5, 0], scale: [1, 1.16, 0.98, 1] },
+  GitHub: { rotate: [0, 14, -6, 0], scale: [1, 1.16, 0.98, 1] },
+};
 
 function formatCount(count: number) {
   return new Intl.NumberFormat().format(count);
@@ -410,11 +417,13 @@ function PortfolioView({ searchQuery, githubStats }: { searchQuery: string; gith
     scrollerStartLeft: number;
   } | null>(null);
 
+  const [iconPulse, setIconPulse] = useState<{ tab: Tab; seq: number }>({ tab, seq: 0 });
   const [tabTransition, setTabTransition] = useState<{ current: Tab; direction: number }>({ current: tab, direction: 0 });
   if (tabTransition.current !== tab) {
     const prevIndex = tabs.indexOf(tabTransition.current);
     const nextIndex = tabs.indexOf(tab);
     setTabTransition({ current: tab, direction: nextIndex > prevIndex ? 1 : -1 });
+    setIconPulse((current) => ({ tab, seq: current.seq + 1 }));
   }
 
   useEffect(() => {
@@ -468,6 +477,9 @@ function PortfolioView({ searchQuery, githubStats }: { searchQuery: string; gith
 
   function openProject(project: Project) { router.push(buildUrl({ project: project.slug, category, tab: "Projects" }), { scroll: false }); }
   function selectTab(next: Tab) {
+    if (next === tab) {
+      setIconPulse((current) => ({ tab: next, seq: current.seq + 1 }));
+    }
     if (next !== "Projects") setSearch("");
     const nextUrl =
       next === "Projects"
@@ -620,8 +632,21 @@ function PortfolioView({ searchQuery, githubStats }: { searchQuery: string; gith
             <nav ref={tabsNavRef} className="tabs" aria-label="Portfolio sections" onKeyDown={onTabsKeyDown}>{tabs.map((item) => {
               const Icon = tabIcons[item];
               const isActive = tab === item;
+              const pulsing = !reduceMotion && iconPulse.seq > 0 && iconPulse.tab === item;
               return <button type="button" key={item} data-tab={item} className={isActive ? "active" : ""} aria-current={isActive ? "page" : undefined} onClick={() => selectTab(item)}>
-                <span className="tab-item-inner"><Icon size={18} aria-hidden="true" /><span>{item}</span></span>
+                <span className="tab-item-inner">
+                  <motion.span
+                    key={pulsing ? `${item}-${iconPulse.seq}` : item}
+                    className="tab-icon"
+                    aria-hidden="true"
+                    initial={pulsing ? { scale: 1, y: 0, rotate: 0 } : false}
+                    animate={pulsing ? tabIconMotion[item] : { scale: 1, y: 0, rotate: 0 }}
+                    transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    <Icon size={18} strokeWidth={isActive ? 2.15 : 1.75} aria-hidden="true" />
+                  </motion.span>
+                  <span>{item}</span>
+                </span>
                 {isActive && <motion.span className="tab-indicator" layoutId="active-tab-indicator" aria-hidden="true" transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 520, damping: 38, mass: 0.8 }} />}
               </button>;
             })}</nav>
