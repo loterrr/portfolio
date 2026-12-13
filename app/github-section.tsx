@@ -7,6 +7,25 @@ import { profile } from "@/lib/portfolio";
 import BrandLogo from "./brand-logo";
 
 let cachedGithubStats: GithubStats | null = null;
+let inFlightGithubStats: Promise<GithubStats | null> | null = null;
+
+async function fetchGithubStatsFromApi(): Promise<GithubStats | null> {
+  const response = await fetch("/api/github", { signal: AbortSignal.timeout(30_000) });
+  if (!response.ok) throw new Error("unavailable");
+  const data = await response.json() as GithubStats;
+  cachedGithubStats = data;
+  return data;
+}
+
+export function prefetchGithubStats(): Promise<GithubStats | null> {
+  if (cachedGithubStats) return Promise.resolve(cachedGithubStats);
+  if (!inFlightGithubStats) {
+    inFlightGithubStats = fetchGithubStatsFromApi()
+      .catch(() => null)
+      .finally(() => { inFlightGithubStats = null; });
+  }
+  return inFlightGithubStats;
+}
 
 type State =
   | { status: "ready"; data: GithubStats }
@@ -148,6 +167,9 @@ function GithubSkeleton() {
 }
 
 export default function GithubSection({ initialStats }: { initialStats: GithubStats | null }) {
+  if (initialStats && !cachedGithubStats) {
+    cachedGithubStats = initialStats;
+  }
   const seed = initialStats ?? cachedGithubStats;
   const [state, setState] = useState<State>(() => seed ? { status: "ready", data: seed } : { status: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -156,20 +178,37 @@ export default function GithubSection({ initialStats }: { initialStats: GithubSt
   useEffect(() => {
     const seeded = initialStats ?? cachedGithubStats;
     if (seeded && attempt === 0) return;
+
+    let active = true;
     const controller = new AbortController();
-    fetch("/api/github", { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]), cache: "no-store" })
-      .then(async (response) => {
-        if (!response.ok) throw new Error("unavailable");
-        return await response.json() as GithubStats;
-      })
+
+    const request = attempt === 0
+      ? prefetchGithubStats().then((data) => {
+          if (!data) throw new Error("unavailable");
+          return data;
+        })
+      : fetch("/api/github", { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]), cache: "no-store" })
+          .then(async (response) => {
+            if (!response.ok) throw new Error("unavailable");
+            return await response.json() as GithubStats;
+          })
+          .then((data) => {
+            cachedGithubStats = data;
+            return data;
+          });
+
+    request
       .then((data) => {
-        cachedGithubStats = data;
-        setState({ status: "ready", data });
+        if (active) setState({ status: "ready", data });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setState({ status: "unavailable" });
+        if (active && !controller.signal.aborted) setState({ status: "unavailable" });
       });
-    return () => controller.abort();
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
   }, [attempt, initialStats]);
 
   return <>

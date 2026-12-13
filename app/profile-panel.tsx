@@ -7,11 +7,13 @@ import { profile, projects, technologies } from "@/lib/portfolio";
 import { buildTechnologyGroups } from "@/lib/technologies";
 import { validMediaUrl } from "@/lib/urls";
 import PendulumStage from "./pendulum-stage";
+import { resolveLocalMedia } from "./project-media";
 
 export default function ProfilePanel({ totalLikes, onContact, headingLevel = "h1" }: { totalLikes: number; onContact: () => void; headingLevel?: "h1" | "p" }) {
   const publishedCount = projects.filter((project) => project.status === "published").length;
   const technologyCount = buildTechnologyGroups(technologies, projects).reduce((sum, group) => sum + group.technologies.length, 0);
   const formatCount = (count: number) => new Intl.NumberFormat().format(count);
+  const localAvatar = resolveLocalMedia(profile.avatarUrl);
 
   return (
         <div className="profile-column">
@@ -22,7 +24,7 @@ export default function ProfilePanel({ totalLikes, onContact, headingLevel = "h1
           </header>
 
           <section className="profile-intro">
-            <div className="profile-avatar">{profile.avatarUrl.startsWith("/") ? <Image src={profile.avatarUrl} alt={`${profile.name} profile photo`} width={76} height={76} preload={true} /> : <img src={profile.avatarUrl} alt={`${profile.name} profile photo`} width={72} height={72} decoding="async" />}</div>
+            <div className="profile-avatar">{profile.avatarUrl.startsWith("/") ? <Image src={localAvatar ?? profile.avatarUrl} alt={`${profile.name} profile photo`} width={76} height={76} preload={true} placeholder={localAvatar ? "blur" : "empty"} /> : <img src={profile.avatarUrl} alt={`${profile.name} profile photo`} width={72} height={72} decoding="async" />}</div>
             <div className="profile-copy">{headingLevel === "h1" ? <h1 className="profile-name">{profile.name}</h1> : <p className="profile-name">{profile.name}</p>}<p className="handle">{profile.handle}</p><p className="role">{profile.role}</p><span className={`availability ${profile.available === true ? "available" : ""}`}><span />{profile.available === null ? "Availability not set" : profile.available ? "Open to junior & intern roles" : "Currently focused"}</span></div>
           </section>
 

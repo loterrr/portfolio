@@ -12,5 +12,7 @@ export async function GET() {
       { status: 503, headers: { "Cache-Control": "no-store" } },
     );
   }
-  return NextResponse.json(stats);
+  return NextResponse.json(stats, {
+    headers: { "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=21600" },
+  });
 }

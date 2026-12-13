@@ -8,6 +8,7 @@ import type { Project } from "@/lib/portfolio";
 import { validMediaUrl } from "@/lib/urls";
 import ImagePreview from "./image-preview";
 import LoadingFeedback from "./loading-feedback";
+import { resolveLocalMedia } from "./project-media";
 
 export default function ProjectPreview({ project, active }: { project: Project; active: boolean }) {
   const images = (project.details.gallery ?? []).filter((image) => validMediaUrl(image.url));
@@ -26,6 +27,7 @@ export default function ProjectPreview({ project, active }: { project: Project; 
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [loadedUrls, setLoadedUrls] = useState<string[]>([]);
   const image = images[index];
+  const localImage = image ? resolveLocalMedia(image.url) : null;
   const recordImage = useCallback((element: HTMLImageElement | null, url: string) => {
     if (!element?.complete) return;
     if (element.naturalWidth > 0) setLoadedUrls((current) => current.includes(url) ? current : [...current, url]);
@@ -102,8 +104,8 @@ export default function ProjectPreview({ project, active }: { project: Project; 
           initial={reduceMotion ? false : "enter"} animate="visible" exit={reduceMotion ? { x: "0%" } : "exit"}
           transition={{ duration: reduceMotion ? 0 : 0.3, ease: "easeOut" }}>
           {image.url.startsWith("/")
-            ? <Image ref={(el) => recordImage(el, image.url)} src={image.url} alt={image.alt} fill sizes="(max-width: 699px) 100vw, 960px" style={{ objectFit: "contain" }} draggable={false} loading={active ? "eager" : "lazy"} onLoad={(event) => recordImage(event.currentTarget, image.url)} onError={() => setFailedUrl(image.url)} />
-            : <img ref={(el) => recordImage(el, image.url)} className="preview-image" src={image.url} alt={image.alt} draggable={false} loading={active ? "eager" : "lazy"} decoding="async" onLoad={(event) => recordImage(event.currentTarget, image.url)} onError={() => setFailedUrl(image.url)} />}
+            ? <Image ref={(el) => recordImage(el, image.url)} src={localImage ?? image.url} alt={image.alt} fill sizes="(max-width: 699px) 100vw, 960px" style={{ objectFit: "contain" }} draggable={false} loading="eager" placeholder={localImage ? "blur" : "empty"} onLoad={(event) => recordImage(event.currentTarget, image.url)} onError={() => setFailedUrl(image.url)} />
+            : <img ref={(el) => recordImage(el, image.url)} className="preview-image" src={image.url} alt={image.alt} draggable={false} loading="eager" decoding="async" onLoad={(event) => recordImage(event.currentTarget, image.url)} onError={() => setFailedUrl(image.url)} />}
         </motion.div>
       </AnimatePresence>
       : <div className="cover-placeholder">
@@ -111,7 +113,7 @@ export default function ProjectPreview({ project, active }: { project: Project; 
           <strong className="cover-placeholder-title">{project.title}</strong>
           <span className="cover-placeholder-stack">{project.tech_stack.slice(0, 3).join(" · ")}</span>
         </div>}
-    {active && image && failedUrl !== image.url && !loadedUrls.includes(image.url) && <LoadingFeedback key={image.url} label="Loading preview" className="preview-loading" />}
+    {active && image && !localImage && failedUrl !== image.url && !loadedUrls.includes(image.url) && <LoadingFeedback key={image.url} label="Loading preview" className="preview-loading" />}
     {images.length > 1 && image && failedUrl !== image.url && <button type="button" className="icon-button preview-pause" aria-label={paused ? "Resume preview slideshow" : "Pause preview slideshow"} aria-pressed={paused} title={paused ? "Play slideshow" : "Pause slideshow"} onClick={() => setPaused((value) => !value)}>{paused ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}</button>}
     {image && failedUrl !== image.url && <button type="button" className="icon-button preview-expand" aria-label="Expand image preview" title="View full image" onClick={() => setExpanded(true)}><Maximize2 size={18} /></button>}
     {images.length > 1 && <>

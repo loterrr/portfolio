@@ -2,9 +2,9 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type TouchEvent as ReactTouchEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react";
+import { AnimatePresence, LayoutGroup, MotionConfig, animate, motion, useMotionValue, useReducedMotion } from "motion/react";
 import {
   ArrowDown, ArrowLeft, ArrowRight, ArrowUpRight, BriefcaseBusiness, Check,
   Layers, Code2, Heart, ImageIcon,
@@ -20,6 +20,7 @@ import { interactionRequest, loadComments, useInteractions } from "@/lib/interac
 import type { ProjectComment, ProjectInteraction } from "@/lib/interaction-types";
 import { projectReelUrl, projectsFeedUrl, reconcileCategory } from "@/lib/project-navigation";
 import { buildTechnologyGroups, matchesTechnology, reconcileTechnology } from "@/lib/technologies";
+import { resolveSwipeTab, swipeDragOffset } from "@/lib/tab-navigation";
 import { repositoryAvailable, validExternalUrl, validMediaUrl } from "@/lib/urls";
 import Modal from "./modal";
 import TechStack from "./tech-stack";
@@ -29,7 +30,8 @@ import LoadingFeedback from "./loading-feedback";
 import ContactPanel from "./contact-panel";
 import BrandLogo from "./brand-logo";
 import ProfilePanel from "./profile-panel";
-import GithubSection from "./github-section";
+import GithubSection, { prefetchGithubStats } from "./github-section";
+import { resolveLocalMedia } from "./project-media";
 import { AboutSection, ExperienceSection } from "./portfolio-sections";
 
 type Tab = "Projects" | "Tech Stack" | "Experience" | "About" | "GitHub";
@@ -51,17 +53,18 @@ function EmptyState({ title, text, actionLabel, onAction }: { title: string; tex
   );
 }
 
-function ProjectCard({ project, interaction, href }: { project: Project; interaction?: ProjectInteraction; href: string }) {
+function ProjectCard({ project, interaction, href, index }: { project: Project; interaction?: ProjectInteraction; href: string; index: number }) {
   const likeCount = interaction?.like_count ?? 0;
   const commentCount = interaction?.comment_count ?? 0;
+  const localThumb = project.thumbnail_url ? resolveLocalMedia(project.thumbnail_url) : null;
   return (
     <Link href={href} prefetch={true} className="project-card-link">
       <motion.div className="project-card" whileHover={{ y: -4 }} whileTap={{ scale: 0.99 }}>
         <div className="project-cover">
           {project.thumbnail_url && (
             project.thumbnail_url.startsWith("/")
-              ? <Image src={project.thumbnail_url} alt={`${project.title} preview`} fill sizes="(max-width: 699px) 50vw, (max-width: 1179px) 380px, 280px" />
-              : <img src={project.thumbnail_url} alt={`${project.title} preview`} loading="lazy" decoding="async" />
+              ? <Image src={localThumb ?? project.thumbnail_url} alt={`${project.title} preview`} fill sizes="(max-width: 699px) 50vw, (max-width: 1179px) 380px, 280px" loading="eager" fetchPriority={index < 6 ? "high" : "auto"} placeholder={localThumb ? "blur" : "empty"} />
+              : <img src={project.thumbnail_url} alt={`${project.title} preview`} loading="eager" decoding="async" />
           )}
           {!project.thumbnail_url && (
             <div className="cover-placeholder">
@@ -394,7 +397,36 @@ function PortfolioView({ searchQuery, githubStats }: { searchQuery: string; gith
   const reactions = useInteractions();
   const [contactOpen, setContactOpen] = useState(false);
   const contentPanelRef = useRef<HTMLDivElement>(null);
+  const tabsNavRef = useRef<HTMLElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const reduceMotion = useReducedMotion();
+  const dragX = useMotionValue(0);
+  const swipeRef = useRef<{
+    startX: number;
+    startY: number;
+    startTime: number;
+    intent: "pending" | "horizontal" | "vertical";
+    scroller: HTMLElement | null;
+    scrollerStartLeft: number;
+  } | null>(null);
+
+  const [tabTransition, setTabTransition] = useState<{ current: Tab; direction: number }>({ current: tab, direction: 0 });
+  if (tabTransition.current !== tab) {
+    const prevIndex = tabs.indexOf(tabTransition.current);
+    const nextIndex = tabs.indexOf(tab);
+    setTabTransition({ current: tab, direction: nextIndex > prevIndex ? 1 : -1 });
+  }
+
+  useEffect(() => {
+    if (!githubStats) void prefetchGithubStats();
+  }, [githubStats]);
+
+  useEffect(() => {
+    const nav = tabsNavRef.current;
+    if (!nav || nav.scrollWidth <= nav.clientWidth + 1) return;
+    const activeButton = nav.querySelector<HTMLButtonElement>(`button[data-tab="${tab}"]`);
+    activeButton?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "nearest", inline: "nearest" });
+  }, [tab, reduceMotion]);
 
   useEffect(() => {
     setSearch(qParam);
@@ -468,6 +500,111 @@ function PortfolioView({ searchQuery, githubStats }: { searchQuery: string; gith
 
   const totalLikes = reactions.ready ? reactions.interactions.reduce((sum, item) => sum + item.like_count, 0) : 0;
 
+  function findHorizontalScroller(target: EventTarget | null, boundary: HTMLElement | null): HTMLElement | null {
+    let el = target instanceof Element ? target : null;
+    while (el && el !== boundary) {
+      if (el instanceof HTMLElement) {
+        const overflowX = window.getComputedStyle(el).overflowX;
+        if ((overflowX === "auto" || overflowX === "scroll") && el.scrollWidth > el.clientWidth + 1) {
+          return el;
+        }
+      }
+      el = el.parentElement;
+    }
+    return null;
+  }
+
+  function resetDragPosition() {
+    if (reduceMotion) dragX.set(0);
+    else animate(dragX, 0, { type: "spring", stiffness: 520, damping: 40 });
+  }
+
+  function onStageTouchStart(event: ReactTouchEvent<HTMLDivElement>) {
+    if (event.touches.length !== 1 || document.querySelector("dialog[open]")) return;
+    if (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable='true']")) return;
+    const touch = event.touches[0];
+    const scroller = findHorizontalScroller(event.target, stageRef.current);
+    swipeRef.current = {
+      startX: touch.clientX,
+      startY: touch.clientY,
+      startTime: event.timeStamp,
+      intent: "pending",
+      scroller,
+      scrollerStartLeft: scroller ? scroller.scrollLeft : 0,
+    };
+  }
+
+  function onStageTouchMove(event: ReactTouchEvent<HTMLDivElement>) {
+    const gesture = swipeRef.current;
+    if (!gesture || event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    const dx = touch.clientX - gesture.startX;
+    const dy = touch.clientY - gesture.startY;
+
+    if (gesture.intent === "pending") {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      const scroller = gesture.scroller;
+      const scrollerMoved = scroller ? Math.abs(scroller.scrollLeft - gesture.scrollerStartLeft) > 2 : false;
+      const canScrollFurther = scroller
+        ? (dx < 0 ? scroller.scrollLeft + scroller.clientWidth < scroller.scrollWidth - 2 : scroller.scrollLeft > 2)
+        : false;
+      if (Math.abs(dy) >= Math.abs(dx) || scrollerMoved || canScrollFurther) {
+        gesture.intent = "vertical";
+        return;
+      }
+      gesture.intent = "horizontal";
+    }
+
+    if (gesture.intent === "horizontal" && !reduceMotion) {
+      const tabIndex = tabs.indexOf(tab);
+      const atEdge = (tabIndex === 0 && dx > 0) || (tabIndex === tabs.length - 1 && dx < 0);
+      dragX.set(swipeDragOffset(dx, atEdge));
+    }
+  }
+
+  function onStageTouchEnd(event: ReactTouchEvent<HTMLDivElement>) {
+    const gesture = swipeRef.current;
+    swipeRef.current = null;
+    if (!gesture) return;
+    const touch = event.changedTouches[0];
+    if (!touch) {
+      resetDragPosition();
+      return;
+    }
+    const dx = touch.clientX - gesture.startX;
+    const dy = touch.clientY - gesture.startY;
+    const scrollerMoved = gesture.scroller ? Math.abs(gesture.scroller.scrollLeft - gesture.scrollerStartLeft) > 2 : false;
+    if (gesture.intent === "horizontal" && !scrollerMoved) {
+      const tabIndex = tabs.indexOf(tab);
+      const nextIndex = resolveSwipeTab(tabIndex, tabs.length, dx, dy, event.timeStamp - gesture.startTime);
+      if (nextIndex !== null) {
+        dragX.set(0);
+        selectTab(tabs[nextIndex]);
+        return;
+      }
+    }
+    resetDragPosition();
+  }
+
+  function onStageTouchCancel() {
+    swipeRef.current = null;
+    resetDragPosition();
+  }
+
+  function onTabsKeyDown(event: ReactKeyboardEvent<HTMLElement>) {
+    const currentIndex = tabs.indexOf(tab);
+    let nextIndex: number | null = null;
+    if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % tabs.length;
+    else if (event.key === "ArrowLeft") nextIndex = (currentIndex - 1 + tabs.length) % tabs.length;
+    else if (event.key === "Home") nextIndex = 0;
+    else if (event.key === "End") nextIndex = tabs.length - 1;
+    if (nextIndex === null) return;
+    event.preventDefault();
+    const nextTab = tabs[nextIndex];
+    selectTab(nextTab);
+    tabsNavRef.current?.querySelector<HTMLButtonElement>(`button[data-tab="${nextTab}"]`)?.focus();
+  }
+
   return (
     <MotionConfig reducedMotion="user">
       <main className="app-frame">
@@ -475,33 +612,58 @@ function PortfolioView({ searchQuery, githubStats }: { searchQuery: string; gith
         <ProfilePanel totalLikes={totalLikes} onContact={() => setContactOpen(true)} />
 
         <div ref={contentPanelRef} className="content-panel">
-          <nav className="tabs" aria-label="Portfolio sections">{tabs.map((item) => {
-            const Icon = tabIcons[item];
-            return <button type="button" key={item} className={tab === item ? "active" : ""} aria-current={tab === item ? "page" : undefined} onClick={() => selectTab(item)}><Icon size={18} aria-hidden="true" /><span>{item}</span></button>;
-          })}</nav>
+          <LayoutGroup id="portfolio-tabs">
+            <nav ref={tabsNavRef} className="tabs" aria-label="Portfolio sections" onKeyDown={onTabsKeyDown}>{tabs.map((item) => {
+              const Icon = tabIcons[item];
+              const isActive = tab === item;
+              return <button type="button" key={item} data-tab={item} className={isActive ? "active" : ""} aria-current={isActive ? "page" : undefined} onClick={() => selectTab(item)}>
+                <span className="tab-item-inner"><Icon size={18} aria-hidden="true" /><span>{item}</span></span>
+                {isActive && <motion.span className="tab-indicator" layoutId="active-tab-indicator" aria-hidden="true" transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 520, damping: 38, mass: 0.8 }} />}
+              </button>;
+            })}</nav>
+          </LayoutGroup>
 
-            <motion.section id="portfolio-content" tabIndex={-1} key={tab} className="tab-content" initial={{ opacity: reduceMotion ? 1 : 0.85 }} animate={{ opacity: 1 }} transition={{ duration: reduceMotion ? 0 : 0.15, ease: "easeOut" }}>
-              {tab === "Projects" && <>
-                <div className="section-head">
-                  <div><h2>Projects</h2><p>Selected work. Open a project for previews and details.</p></div>
-                  <div className="section-actions">
-                    <div className="search-field">
-                      <Search size={17} aria-hidden="true" />
-                      <input aria-label="Search projects" placeholder="Search projects" value={search} onChange={(event) => updateSearch(event.target.value)} />
-                      {search && <button type="button" className="search-clear" aria-label="Clear search" onClick={() => updateSearch("")}><X size={15} /></button>}
+          <div
+            ref={stageRef}
+            className="tab-stage"
+            onTouchStart={onStageTouchStart}
+            onTouchMove={onStageTouchMove}
+            onTouchEnd={onStageTouchEnd}
+            onTouchCancel={onStageTouchCancel}
+          >
+            <motion.div className="tab-drag" style={{ x: dragX }}>
+              <motion.section
+                id="portfolio-content"
+                tabIndex={-1}
+                key={tab}
+                className="tab-content"
+                initial={reduceMotion || tabTransition.direction === 0 ? false : { opacity: 0.25, x: tabTransition.direction * 24 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ duration: reduceMotion ? 0 : 0.22, ease: [0.22, 1, 0.36, 1] }}
+              >
+                {tab === "Projects" && <>
+                  <div className="section-head">
+                    <div><h2>Projects</h2><p>Selected work. Open a project for previews and details.</p></div>
+                    <div className="section-actions">
+                      <div className="search-field">
+                        <Search size={17} aria-hidden="true" />
+                        <input aria-label="Search projects" placeholder="Search projects" value={search} onChange={(event) => updateSearch(event.target.value)} />
+                        {search && <button type="button" className="search-clear" aria-label="Clear search" onClick={() => updateSearch("")}><X size={15} /></button>}
+                      </div>
+                      {!search && visibleProjects[0] && <button type="button" className="button button-outline reel-entry" onClick={() => openProject(visibleProjects[0])}><Play size={14} aria-hidden="true" />View as reels</button>}
                     </div>
-                    {!search && visibleProjects[0] && <button type="button" className="button button-outline reel-entry" onClick={() => openProject(visibleProjects[0])}><Play size={14} aria-hidden="true" />View as reels</button>}
                   </div>
-                </div>
-                {technology && <div className="technology-filter"><span>Using {technology}</span><button type="button" className="icon-button" aria-label="Clear technology filter" onClick={() => router.replace(buildUrl({ technology: "" }), { scroll: false })}><X size={16} /></button></div>}
-                {categories.length > 0 && <div className="filters" aria-label="Filter projects by category"><button type="button" className={!category ? "selected" : ""} aria-pressed={!category} onClick={() => selectCategory("")}>All <span>{projects.filter((project) => project.status === "published" && matchesTechnology(project, technology)).length}</span></button>{categoryCounts.map((item) => <button type="button" className={category === item.name ? "selected" : ""} aria-pressed={category === item.name} key={item.name} onClick={() => selectCategory(item.name)}>{item.name} <span>{item.count}</span></button>)}</div>}
-                {visibleProjects.length ? <div className="project-grid">{visibleProjects.map((project) => <ProjectCard key={project.id} project={project} interaction={reactions.interactions.find((item) => item.projectId === project.id)} href={buildUrl({ project: project.slug, category, tab: "Projects", q: search })} />)}</div> : <EmptyState title={search || category || technology ? "No matching projects" : "No projects published yet"} text={technology ? `No published projects use ${technology} with these filters yet.` : search || category ? "Try another search or category." : "Published projects will appear here."} actionLabel={search || category || technology ? "Clear all filters" : undefined} onAction={search || category || technology ? clearFilters : undefined} />}
-              </>}
-              {tab === "Tech Stack" && <TechStack groups={technologyGroups} onSelect={selectTechnology} />}
-              {tab === "Experience" && <ExperienceSection />}
-              {tab === "About" && <AboutSection onContact={() => setContactOpen(true)} />}
-              {tab === "GitHub" && <GithubSection initialStats={githubStats} />}
-            </motion.section>
+                  {technology && <div className="technology-filter"><span>Using {technology}</span><button type="button" className="icon-button" aria-label="Clear technology filter" onClick={() => router.replace(buildUrl({ technology: "" }), { scroll: false })}><X size={16} /></button></div>}
+                  {categories.length > 0 && <div className="filters" aria-label="Filter projects by category"><button type="button" className={!category ? "selected" : ""} aria-pressed={!category} onClick={() => selectCategory("")}>All <span>{projects.filter((project) => project.status === "published" && matchesTechnology(project, technology)).length}</span></button>{categoryCounts.map((item) => <button type="button" className={category === item.name ? "selected" : ""} aria-pressed={category === item.name} key={item.name} onClick={() => selectCategory(item.name)}>{item.name} <span>{item.count}</span></button>)}</div>}
+                  {visibleProjects.length ? <div className="project-grid">{visibleProjects.map((project, index) => <ProjectCard key={project.id} index={index} project={project} interaction={reactions.interactions.find((item) => item.projectId === project.id)} href={buildUrl({ project: project.slug, category, tab: "Projects", q: search })} />)}</div> : <EmptyState title={search || category || technology ? "No matching projects" : "No projects published yet"} text={technology ? `No published projects use ${technology} with these filters yet.` : search || category ? "Try another search or category." : "Published projects will appear here."} actionLabel={search || category || technology ? "Clear all filters" : undefined} onAction={search || category || technology ? clearFilters : undefined} />}
+                </>}
+                {tab === "Tech Stack" && <TechStack groups={technologyGroups} onSelect={selectTechnology} />}
+                {tab === "Experience" && <ExperienceSection />}
+                {tab === "About" && <AboutSection onContact={() => setContactOpen(true)} />}
+                {tab === "GitHub" && <GithubSection initialStats={githubStats} />}
+              </motion.section>
+            </motion.div>
+          </div>
         </div>
         {reactions.error && <div className="notice" role="alert">{reactions.error} <button type="button" className="text-link" onClick={() => void reactions.refresh()}>Retry</button></div>}
         <AnimatePresence>{contactOpen && <ContactPanel onClose={() => setContactOpen(false)} />}</AnimatePresence>
@@ -515,8 +677,8 @@ export default function Portfolio({ githubStats = null }: { githubStats?: Github
   return <PortfolioView searchQuery={searchParams.toString()} githubStats={githubStats} />;
 }
 
-export function PortfolioFallback() {
-  return <PortfolioView searchQuery="" githubStats={null} />;
+export function PortfolioFallback({ githubStats = null }: { githubStats?: GithubStats | null }) {
+  return <PortfolioView searchQuery="" githubStats={githubStats} />;
 }
 
 

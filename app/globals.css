@@ -126,12 +126,15 @@ input, textarea { caret-color: var(--ink); }
 .content-panel { min-width: 0; }
 .tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; min-height: 56px; margin-top: 10px; border-top: 1px solid var(--line); }
 .tabs button { position: relative; min-width: 0; min-height: 64px; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 0 4px; border: 0; background: transparent; color: var(--muted); font-size: 10.5px; cursor: pointer; transition: color .2s ease; letter-spacing: .045em; text-transform: uppercase; }
+.tab-item-inner { display: inline-flex; flex-direction: inherit; align-items: center; justify-content: center; gap: inherit; transition: transform .14s cubic-bezier(0.22, 1, 0.36, 1); }
+.tabs button:active .tab-item-inner { transform: scale(0.94); }
 .tabs button svg { flex-shrink: 0; }
 .tabs button span { white-space: nowrap; }
-.tabs button::after { content: ""; position: absolute; right: 10px; bottom: -1px; left: 10px; height: 2px; background: var(--ink); transform: scaleX(0); transition: transform .22s ease; transform-origin: left; }
+.tabs button::after { content: ""; position: absolute; right: 10px; bottom: 0; left: 10px; height: 2px; background: rgba(var(--tone-rgb), .24); transform: scaleX(0); transition: transform .22s ease; transform-origin: left; }
+.tab-indicator { position: absolute; right: 10px; bottom: 0; left: 10px; height: 2px; background: var(--ink); pointer-events: none; }
 .tabs button:hover, .tabs button.active { color: var(--ink); }
-.tabs button.active::after { background: var(--ink); transform: scaleX(1); }
 .tabs button.active svg { color: var(--accent); }
+.tab-stage { overflow-x: clip; }
 .tab-content { min-height: 390px; padding: 24px 0 36px; }
 .section-head { display: flex; flex-direction: column; align-items: stretch; gap: 14px; margin-bottom: 20px; }
 .section-head > div:first-child { min-width: 0; }
@@ -434,6 +437,7 @@ body:has(dialog[open]) { overflow: hidden; }
   .tabs { display: flex; margin: 14px 0 0; border-top: 0; border-bottom: 1px solid var(--line); }
   .tabs button { flex: 1 1 0; flex-direction: row; gap: 8px; min-height: 50px; padding: 0 10px; font-size: 11px; }
   .tabs button::after { right: 0; bottom: -1px; left: 0; }
+  .tab-indicator { right: 0; bottom: -1px; left: 0; }
   .tab-content { padding: 30px 0 40px; }
   .section-head { flex-direction: row; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 24px; margin-bottom: 24px; }
   .section-head > div:first-child { flex: 1 1 280px; }
@@ -554,7 +558,8 @@ body:has(dialog[open]) { overflow: hidden; }
   html { scroll-behavior: auto !important; }
   .profile-copy h1, .profile-copy .profile-name, body.reels-open::before, .loading-skeleton span { animation: none !important; }
   .button:hover, .project-card:hover .project-cover img, .project-card:hover .card-arrow, .rail-action:hover:not(:disabled), .rail-action.is-liked .rail-icon { transform: none !important; }
-  .tabs button::after { transition: none !important; }
+  .tabs button::after, .tab-item-inner { transition: none !important; }
+  .tabs button:active .tab-item-inner { transform: none !important; }
   .pendulum-stage, .pendulum-layer, .pendulum-handle { transition: none !important; animation: none !important; }
   .github-skel-bar, .github-skel-months span, .github-skel-grid, .github-skel-num::after, .github-skel-pulse, .github-skel-dot { animation: none !important; }
 }
@@ -576,7 +581,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .profile-copy h1, .profile-copy .profile-name { animation: profile-reveal .5s ease-out; }
 @keyframes profile-reveal { from { opacity: .85; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (hover: hover) and (pointer: fine) {
-  .tabs button:hover::after { transform: scaleX(1); }
+  .tabs button:not(.active):hover::after { transform: scaleX(1); }
 }
 @media (max-width: 699px) {
   .tabs button { text-transform: none; letter-spacing: 0; }
