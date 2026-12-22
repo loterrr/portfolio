@@ -21,8 +21,9 @@ import type { ProjectComment, ProjectInteraction } from "@/lib/interaction-types
 import { collectGalleryMediaUrls, projectReelUrl, projectsFeedUrl, reconcileCategory } from "@/lib/project-navigation";
 import { buildTechnologyGroups, matchesTechnology, reconcileTechnology } from "@/lib/technologies";
 import { resolveSwipeTab, swipeDragOffset } from "@/lib/tab-navigation";
-import { repositoryAvailable, validExternalUrl, validMediaUrl } from "@/lib/urls";
+import { isDownloadUrl, repositoryAvailable, validExternalUrl, validMediaUrl } from "@/lib/urls";
 import Modal from "./modal";
+import DownloadConfirm from "./download-confirm";
 import TechStack from "./tech-stack";
 import ProjectDetails from "./project-details";
 import ProjectPreview from "./project-preview";
@@ -200,6 +201,7 @@ export function Reels({
 }: { selected: Project; category: string; technology: string; exitHref: string; onExit: () => void; onSelect: (project: Project) => void; reactions: ReturnType<typeof useInteractions> }) {
   const [commentsOpen, setCommentsOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [downloadProject, setDownloadProject] = useState<Project | null>(null);
   const [paused, setPaused] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const initialSlug = useRef(selected.slug);
@@ -323,7 +325,7 @@ export function Reels({
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (document.querySelector("dialog[open]") || (event.target instanceof Element && event.target.closest("input, textarea, select, [contenteditable=true]"))) return;
-      if (commentsOpen || detailsOpen) { if (event.key === "Escape") { setCommentsOpen(false); setDetailsOpen(false); } return; }
+      if (commentsOpen || detailsOpen || downloadProject) { if (event.key === "Escape") { setCommentsOpen(false); setDetailsOpen(false); setDownloadProject(null); } return; }
       if (event.key === "Escape") onExit();
       if (["ArrowDown", "PageDown", "ArrowUp", "PageUp"].includes(event.key)) {
         event.preventDefault();
@@ -332,7 +334,7 @@ export function Reels({
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeIndex, commentsOpen, detailsOpen, jumpTo, onExit]);
+  }, [activeIndex, commentsOpen, detailsOpen, downloadProject, jumpTo, onExit]);
 
   return (
     <motion.section
@@ -356,7 +358,8 @@ export function Reels({
         {filtered.map((project, index) => {
           const interaction = reactions.interactions.find((item) => item.projectId === project.id);
           const isLiked = Boolean(interaction?.liked);
-          const validLive = validExternalUrl(project.live_url);
+          const validLive = validExternalUrl(project.live_url) || Boolean(project.download_via_email);
+          const needsDownloadModal = isDownloadUrl(project.live_url) || Boolean(project.download_via_email);
           const validRepo = repositoryAvailable(project);
           const hasVideo = validMediaUrl(project.demo_video_url);
           const previewMounted = Math.abs(index - activeIndex) <= 1;
@@ -366,13 +369,15 @@ export function Reels({
                 {hasVideo ? <div className="reel-preview">
                   <video src={project.demo_video_url ?? undefined} muted loop playsInline poster={project.thumbnail_url ?? undefined} />
                   <button type="button" className="video-toggle" onClick={() => setPaused((value) => !value)} aria-label={paused ? "Play project video" : "Pause project video"}>{paused ? <Play size={18} /> : <Pause size={18} />}</button>
-                </div> : previewMounted ? <ProjectPreview project={project} active={project.id === selected.id && !commentsOpen && !detailsOpen} /> : <div className="reel-preview reel-preview-empty" aria-hidden="true" />}
+                </div> : previewMounted ? <ProjectPreview project={project} active={project.id === selected.id && !commentsOpen && !detailsOpen && !downloadProject} /> : <div className="reel-preview reel-preview-empty" aria-hidden="true" />}
                 <div className="reel-copy"><span className="reel-handle">{profile.handle}</span><h1>{project.title}</h1><p className="reel-summary">{project.summary}</p><button type="button" className="text-link" onClick={() => setDetailsOpen(true)}>Project Details <ArrowRight size={16} /></button><div className="tag-list">{project.tech_stack.slice(0, 6).map((tag) => <span className="tag" key={tag}><BrandLogo name={tag} size={13} />{tag}</span>)}{project.tech_stack.length > 6 && <button type="button" className="tag" onClick={() => setDetailsOpen(true)}>+{project.tech_stack.length - 6} more<span className="sr-only"> technologies, view project details</span></button>}</div><p className="reel-description">{[project.category, project.project_type, project.role, project.development_status].filter(Boolean).join(" · ")}</p></div>
               </div>
               <div className="interaction-rail" aria-label="Project actions">
                 <button type="button" className={`rail-action ${isLiked ? "is-liked" : ""}`} disabled={!reactions.ready || reactions.saving !== null} onClick={() => void reactions.like(project.id)} aria-pressed={isLiked} aria-busy={reactions.saving === project.id}><span className="rail-icon"><Heart size={23} fill={isLiked ? "currentColor" : "none"} /></span><span>{isLiked ? "Liked" : "Like"}</span>{Boolean(interaction?.like_count) && <small>{formatCount(interaction!.like_count)}</small>}</button>
                 <button type="button" className="rail-action" onClick={() => setCommentsOpen(true)}><span className="rail-icon"><MessageCircle size={23} /></span><span>Comment</span>{Boolean(interaction?.comment_count) && <small>{formatCount(interaction!.comment_count)}</small>}</button>
-                {validLive && <a href={project.live_url!} target="_blank" rel="noopener noreferrer" className="rail-action rail-action-primary"><span className="rail-icon"><MonitorPlay size={23} aria-hidden="true" /></span><span>Live View<span className="sr-only"> (opens in new tab)</span></span></a>}
+                {validLive && (needsDownloadModal
+                  ? <button type="button" className="rail-action rail-action-primary" onClick={() => setDownloadProject(project)}><span className="rail-icon"><MonitorPlay size={23} aria-hidden="true" /></span><span>Live View</span></button>
+                  : <a href={project.live_url!} target="_blank" rel="noopener noreferrer" className="rail-action rail-action-primary"><span className="rail-icon"><MonitorPlay size={23} aria-hidden="true" /></span><span>Live View<span className="sr-only"> (opens in new tab)</span></span></a>)}
                 {validRepo && <a href={project.repository_url!} target="_blank" rel="noopener noreferrer" className="rail-action rail-action-primary"><span className="rail-icon"><Code2 size={23} aria-hidden="true" /></span><span>Source Code<span className="sr-only"> (opens in new tab)</span></span></a>}
               </div>
               <div className="reel-hint">{index < filtered.length - 1 ? <><ArrowDown size={18} /><span>Next project</span></> : <><Check size={18} /><span>You're all caught up</span></>}</div>
@@ -382,6 +387,7 @@ export function Reels({
       </div>
       <AnimatePresence>{commentsOpen && <CommentDrawer project={selected} count={reactions.interactions.find((item) => item.projectId === selected.id)?.comment_count} onClose={() => setCommentsOpen(false)} />}</AnimatePresence>
       <AnimatePresence>{detailsOpen && <ProjectDetails project={selected} onClose={() => setDetailsOpen(false)} />}</AnimatePresence>
+      <AnimatePresence>{downloadProject && <DownloadConfirm project={downloadProject} onClose={() => setDownloadProject(null)} />}</AnimatePresence>
       {reactions.error && <div className="notice" role="alert">{reactions.error} <button type="button" className="text-link" onClick={() => void reactions.refresh()}>Retry</button></div>}
       {(!reactions.ready && !reactions.error || reactions.saving) && <LoadingFeedback key={reactions.saving ?? "initial"} label={reactions.saving ? "Saving reaction" : "Loading reactions"} className="reaction-loading" />}
     </motion.section>

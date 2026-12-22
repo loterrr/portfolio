@@ -401,8 +401,11 @@ body:has(dialog[open]) { overflow: hidden; }
 .details-panel p, .details-panel li { max-width: 68ch; color: var(--muted); font-size: 14px; line-height: 1.65; }
 .details-panel ul { padding-left: 20px; }
 .details-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 24px; }
-.details-links a { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 13px; border: 1px solid var(--line-control); border-radius: 6px; color: var(--ink); font-size: 12px; }
-.details-links a:hover { border-color: rgba(var(--tone-rgb),.4); background: rgba(var(--tone-rgb),.1); }
+.details-links a, .details-links button { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 13px; border: 1px solid var(--line-control); border-radius: 6px; color: var(--ink); background: transparent; font-family: inherit; font-size: 12px; cursor: pointer; }
+.details-links a:hover, .details-links button:hover { border-color: rgba(var(--tone-rgb),.4); background: rgba(var(--tone-rgb),.1); }
+.download-file { margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); color: var(--ink); font-size: 13px; overflow-wrap: anywhere; }
+.download-note { margin: 0 0 20px; color: var(--muted); font-size: 13px; line-height: 1.55; }
+.download-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .notice { position: fixed; z-index: 20; right: 24px; bottom: 22px; max-width: min(420px, calc(100% - 32px)); padding: 12px 16px; border: 1px solid rgba(var(--tone-rgb),.24); border-radius: 12px; color: var(--ink); background: var(--surface-2); box-shadow: 0 15px 40px rgba(0,0,0,.3); font-size: 13px; }
 
 .admin-page { width: min(440px, calc(100% - 20px)); min-height: 100vh; margin: 0 auto; padding: 24px 0; }

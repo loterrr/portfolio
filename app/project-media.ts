@@ -1,6 +1,9 @@
 import { getImageProps, type StaticImageData } from "next/image";
 
 import lutherProfile from "@/public/media/luther-profile.png";
+import colorscanExport from "@/public/media/projects/colorscan/colorscan-export.png";
+import colorscanHero from "@/public/media/projects/colorscan/colorscan-hero.png";
+import colorscanHistory from "@/public/media/projects/colorscan/colorscan-history.png";
 import flower4youHero from "@/public/media/projects/flower4you/flower4you-hero.png";
 import flower4youMessage from "@/public/media/projects/flower4you/flower4you-message.png";
 import flower4youPreview from "@/public/media/projects/flower4you/flower4you-preview.png";
@@ -24,6 +27,9 @@ import peerdropWorkflow from "@/public/media/projects/peer-drop/peerdrop-workflo
 import taraConfirmed from "@/public/media/projects/tara-ba/tara-confirmed.png";
 import taraCreatePlan from "@/public/media/projects/tara-ba/tara-create-plan.png";
 import taraHero from "@/public/media/projects/tara-ba/tara-hero.png";
+import tinyFarmHero from "@/public/media/projects/tiny-farm/tiny-farm-hero.png";
+import tinyFarmMenu from "@/public/media/projects/tiny-farm/tiny-farm-menu.png";
+import tinyFarmTitle from "@/public/media/projects/tiny-farm/tiny-farm-title.png";
 import taybolCreateRoom from "@/public/media/projects/taybol/taybol-create-room.png";
 import taybolGames from "@/public/media/projects/taybol/taybol-games.png";
 import taybolHero from "@/public/media/projects/taybol/taybol-hero.png";
@@ -41,6 +47,9 @@ import togethercamShowcase from "@/public/media/projects/togethercam/togethercam
 
 const LOCAL_MEDIA: Record<string, StaticImageData> = {
   "/media/luther-profile.png": lutherProfile,
+  "/media/projects/colorscan/colorscan-export.png": colorscanExport,
+  "/media/projects/colorscan/colorscan-hero.png": colorscanHero,
+  "/media/projects/colorscan/colorscan-history.png": colorscanHistory,
   "/media/projects/flower4you/flower4you-hero.png": flower4youHero,
   "/media/projects/flower4you/flower4you-message.png": flower4youMessage,
   "/media/projects/flower4you/flower4you-preview.png": flower4youPreview,
@@ -64,6 +73,9 @@ const LOCAL_MEDIA: Record<string, StaticImageData> = {
   "/media/projects/tara-ba/tara-confirmed.png": taraConfirmed,
   "/media/projects/tara-ba/tara-create-plan.png": taraCreatePlan,
   "/media/projects/tara-ba/tara-hero.png": taraHero,
+  "/media/projects/tiny-farm/tiny-farm-hero.png": tinyFarmHero,
+  "/media/projects/tiny-farm/tiny-farm-menu.png": tinyFarmMenu,
+  "/media/projects/tiny-farm/tiny-farm-title.png": tinyFarmTitle,
   "/media/projects/taybol/taybol-create-room.png": taybolCreateRoom,
   "/media/projects/taybol/taybol-games.png": taybolGames,
   "/media/projects/taybol/taybol-hero.png": taybolHero,

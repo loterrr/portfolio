@@ -3,11 +3,12 @@
 import Image from "next/image";
 import { useState } from "react";
 import { ArrowLeft, ArrowRight, ImageIcon, X } from "lucide-react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import type { Project } from "@/lib/portfolio";
-import { repositoryAvailable, validExternalUrl, validMediaUrl } from "@/lib/urls";
+import { isDownloadUrl, repositoryAvailable, validExternalUrl, validMediaUrl } from "@/lib/urls";
 import Modal from "./modal";
 import BrandLogo from "./brand-logo";
+import DownloadConfirm from "./download-confirm";
 import ImagePreview from "./image-preview";
 import { REEL_PREVIEW_SIZES, resolveLocalMedia } from "./project-media";
 
@@ -28,9 +29,12 @@ function Gallery({ images }: { images: NonNullable<Project["details"]["gallery"]
 }
 
 export default function ProjectDetails({ project, onClose }: { project: Project; onClose: () => void }) {
+  const [downloadOpen, setDownloadOpen] = useState(false);
   const details = project.details;
   const gallery = details.gallery?.filter((image) => validMediaUrl(image.url)) ?? [];
-  return <Modal kind="details" labelId="details-title" onClose={onClose}>
+  const validLive = validExternalUrl(project.live_url) || Boolean(project.download_via_email);
+  const needsDownloadModal = isDownloadUrl(project.live_url) || Boolean(project.download_via_email);
+  return <><Modal kind="details" labelId="details-title" onClose={onClose}>
     <motion.section className="details-panel" initial={{ y: 30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 20, opacity: 0 }}>
       <button type="button" className="icon-button details-close" onClick={onClose} aria-label="Close details"><X size={20} /></button>
       <h2 id="details-title">{project.title}</h2>
@@ -44,10 +48,12 @@ export default function ProjectDetails({ project, onClose }: { project: Project;
       {details.challenges && <><h3>Challenges & solutions</h3><p>{details.challenges}</p></>}
       {Boolean(details.outcomes?.length) && <><h3>Results & outcomes</h3><ul>{details.outcomes!.map((outcome) => <li key={outcome}>{outcome}</li>)}</ul></>}
       {gallery.length > 0 && <Gallery images={gallery} />}
-      {(validExternalUrl(project.live_url) || repositoryAvailable(project)) && <div className="details-links">
-        {validExternalUrl(project.live_url) && <a href={project.live_url!} target="_blank" rel="noopener noreferrer">Live View <ArrowRight size={15} /></a>}
+      {(validLive || repositoryAvailable(project)) && <div className="details-links">
+        {validLive && (needsDownloadModal
+          ? <button type="button" onClick={() => setDownloadOpen(true)}>Live View <ArrowRight size={15} /></button>
+          : <a href={project.live_url!} target="_blank" rel="noopener noreferrer">Live View <ArrowRight size={15} /></a>)}
         {repositoryAvailable(project) && <a href={project.repository_url!} target="_blank" rel="noopener noreferrer">Source Code <ArrowRight size={15} /></a>}
       </div>}
     </motion.section>
-  </Modal>;
+  </Modal><AnimatePresence>{downloadOpen && <DownloadConfirm project={project} onClose={() => setDownloadOpen(false)} />}</AnimatePresence></>;
 }
