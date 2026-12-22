@@ -515,7 +515,7 @@ export const projects: Project[] = [{
   demo_video_url: null,
   live_url: null,
   repository_url: null,
-  status: "published",
+  status: "draft",
   project_type: "Beneficiary duplicate detection system",
   featured: false,
   published_at: null,
@@ -540,7 +540,7 @@ export const projects: Project[] = [{
   demo_video_url: null,
   live_url: null,
   repository_url: null,
-  status: "published",
+  status: "draft",
   project_type: "Academic management and scheduling portal",
   featured: false,
   published_at: null,
@@ -609,13 +609,13 @@ export const experience: Array<{
   url?: string;
 }> = [{
   role: "Freelance Web Developer",
-  organization: "Independent · Private Client",
+  organization: "Independent · Open for Projects",
   period: "2025 – Present",
   start_date: "2025",
   end_date: null,
-  summary: "Delivered a locally deployed Beneficiary Duplicate Detection System for a private client, covering frontend development, PHP backend development, database design, and offline deployment.",
-  contributions: ["Implemented exact and fuzzy matching to identify duplicate records", "Built record-review interfaces, analytics charts, and geographic visualizations", "Implemented record processing and Excel exports"],
-  technologies: ["PHP", "MySQL", "Bootstrap", "jQuery", "DataTables", "Chart.js", "Leaflet", "PhpSpreadsheet"],
+  summary: "Available for and actively building full-stack web applications, covering responsive frontends, backend APIs, database design, and deployment.",
+  contributions: ["Build end-to-end full-stack web applications with modern frontend frameworks and typed backends", "Design relational database schemas, authentication flows, and server APIs", "Deliver responsive, offline-capable, and production-deployed web experiences"],
+  technologies: ["Next.js", "React", "TypeScript", "Tailwind CSS", "Node.js", "Supabase", "PostgreSQL"],
 }, {
   role: "Secretary",
   organization: "Programming Club · Isabela State University Cauayan City Campus",
@@ -642,9 +642,9 @@ export const experience: Array<{
 export const about = {
   introduction: "I'm Luther John Allen Concepcion, a Computer Science student and freelance web developer based in the Philippines. I build full-stack web applications and offline AI systems.",
   interests: ["Full-stack web development", "Offline AI systems", "Privacy-focused applications"],
-  background: "I've worked as an independent freelance web developer since 2025. My projects span private-client record processing, browser-to-browser file sharing, wildlife identification, and an offline academic PDF question-answering thesis system. I'm pursuing a BS in Computer Science at Isabela State University Cauayan City Campus, with expected graduation in August 2027.",
+  background: "I've worked as an independent freelance full-stack web developer since 2025 and remain open to client projects. My work spans full-stack web applications, interactive 3D web experiences, browser-to-browser file sharing, offline-first utilities, and an offline academic PDF question-answering thesis system. I'm pursuing a BS in Computer Science at Isabela State University Cauayan City Campus, with expected graduation in August 2027.",
   philosophy: "",
   specializations: ["Full-stack web applications", "Database design", "Offline AI and retrieval-augmented generation"],
   learning: [] as string[],
-  goals: "I'm seeking junior full-stack web developer roles and internships in the Philippines or remotely.",
+  goals: "I'm open to freelance full-stack web projects, as well as junior full-stack web developer roles and internships in the Philippines or remotely.",
 };
