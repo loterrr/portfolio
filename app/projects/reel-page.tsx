@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, MotionConfig } from "motion/react";
 import { profile, projects, type Project } from "@/lib/portfolio";
@@ -12,17 +12,17 @@ import ProfilePanel from "../profile-panel";
 import ContactPanel from "../contact-panel";
 import { preloadProjectMedia } from "../project-media";
 
-export default function ProjectReelPage({ selected }: { selected: Project }) {
+function ProjectReelView({ selected, searchQuery }: { selected: Project; searchQuery: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const activeProject = projects.find((project) => project.status === "published" && pathname === `/projects/${project.slug}`) ?? selected;
-  const searchParams = useSearchParams();
+  const searchParams = useMemo(() => new URLSearchParams(searchQuery), [searchQuery]);
   const reactions = useInteractions();
   const [contactOpen, setContactOpen] = useState(false);
   const category = reconcileCategory(projects, activeProject.slug, searchParams.get("category") ?? "");
   const technology = reconcileTechnology(projects, activeProject.slug, searchParams.get("technology") ?? "");
   const q = searchParams.get("q") ?? "";
-  const params = new URLSearchParams(searchParams.toString());
+  const params = new URLSearchParams(searchQuery);
   if (category) params.set("category", category);
   else params.delete("category");
   if (technology) params.set("technology", technology);
@@ -38,9 +38,9 @@ export default function ProjectReelPage({ selected }: { selected: Project }) {
   }, []);
 
   useEffect(() => {
-    const current = searchParams.size ? `${pathname}?${searchParams}` : pathname;
+    const current = searchQuery ? `${pathname}?${searchQuery}` : pathname;
     if (current !== canonicalUrl) router.replace(canonicalUrl, { scroll: false });
-  }, [canonicalUrl, pathname, router, searchParams]);
+  }, [canonicalUrl, pathname, router, searchQuery]);
 
   const select = useCallback((project: Project) => {
     const filters = new URLSearchParams();
@@ -60,4 +60,13 @@ export default function ProjectReelPage({ selected }: { selected: Project }) {
       <AnimatePresence>{contactOpen && <ContactPanel onClose={() => setContactOpen(false)} />}</AnimatePresence>
     </main>
   </MotionConfig>;
+}
+
+export default function ProjectReelPage({ selected }: { selected: Project }) {
+  const searchParams = useSearchParams();
+  return <ProjectReelView selected={selected} searchQuery={searchParams.toString()} />;
+}
+
+export function ProjectReelFallback({ selected }: { selected: Project }) {
+  return <ProjectReelView selected={selected} searchQuery="" />;
 }

@@ -2,31 +2,52 @@ import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { Analytics } from "@vercel/analytics/next";
 import { profile } from "@/lib/portfolio";
-import { getSiteUrl } from "@/lib/site-url";
+import { SITE_NAME } from "@/lib/seo";
+import { getSiteUrl, isPreviewDeployment } from "@/lib/site-url";
 import "./globals.css";
 
 const geist = localFont({ src: "../public/fonts/geist-latin.woff2", variable: "--font-geist", display: "swap", weight: "100 900" });
 const editorial = localFont({ src: "../public/fonts/instrument-serif-latin.woff", variable: "--font-editorial", display: "swap", weight: "400", preload: true });
-const siteDescription = "Junior full-stack web developer building full-stack web applications, mobile apps, and offline AI systems.";
 
 export const metadata: Metadata = {
   metadataBase: getSiteUrl(),
   title: {
-    default: profile.name,
-    template: `%s | ${profile.name}`,
+    default: SITE_NAME,
+    template: `%s | ${SITE_NAME}`,
   },
-  description: siteDescription,
+  description: profile.bio,
+  robots: isPreviewDeployment()
+    ? { index: false, follow: false }
+    : {
+        index: true,
+        follow: true,
+        googleBot: {
+          index: true,
+          follow: true,
+          "max-image-preview": "large",
+          "max-snippet": -1,
+          "max-video-preview": -1,
+        },
+      },
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icons/48", sizes: "48x48", type: "image/png" },
+      { url: "/icons/192", sizes: "192x192", type: "image/png" },
+    ],
+    apple: [{ url: "/apple-icon", sizes: "180x180", type: "image/png" }],
+  },
   openGraph: {
     type: "website",
-    siteName: profile.name,
-    title: profile.name,
-    description: siteDescription,
+    siteName: SITE_NAME,
+    title: SITE_NAME,
+    description: profile.bio,
     url: "/",
   },
   twitter: {
     card: "summary_large_image",
-    title: profile.name,
-    description: siteDescription,
+    title: SITE_NAME,
+    description: profile.bio,
   },
 };
 

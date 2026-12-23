@@ -30,6 +30,10 @@ const nextConfig: NextConfig = {
         source: "/(.*)",
         headers: securityHeaders,
       },
+      {
+        source: "/documents/:path*",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, noarchive" }],
+      },
     ];
   },
 };

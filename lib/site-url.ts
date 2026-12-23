@@ -6,12 +6,20 @@ function normalizeUrl(raw: string): string {
   return `https://${trimmed}`;
 }
 
-export function getSiteUrl(): URL {
-  const candidate =
-    process.env.NEXT_PUBLIC_SITE_URL ||
-    process.env.VERCEL_PROJECT_PRODUCTION_URL ||
-    process.env.VERCEL_URL ||
-    LOCAL_FALLBACK_URL;
+type SiteEnv = Record<string, string | undefined>;
+
+export function isPreviewDeployment(env: SiteEnv = process.env): boolean {
+  return env.VERCEL_ENV === "preview";
+}
+
+export function getSiteUrl(env: SiteEnv = process.env): URL {
+  const candidates = [
+    env.NEXT_PUBLIC_SITE_URL,
+    env.VERCEL_PROJECT_PRODUCTION_URL,
+    env.VERCEL_URL,
+    LOCAL_FALLBACK_URL,
+  ];
+  const candidate = candidates.map((value) => value?.trim()).find(Boolean) ?? LOCAL_FALLBACK_URL;
 
   try {
     return new URL(normalizeUrl(candidate));
