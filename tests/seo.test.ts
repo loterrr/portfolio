@@ -60,7 +60,7 @@ test("buildRobots enforces production allow/disallow rules and blocks preview de
   assert.deepEqual(prod.rules, {
     userAgent: "*",
     allow: "/",
-    disallow: ["/admin", "/api/"],
+    disallow: ["/api/"],
   });
   assert.equal(prod.sitemap, "https://loter.example.com/sitemap.xml");
   assert.equal(JSON.stringify(prod).includes("/documents"), false);

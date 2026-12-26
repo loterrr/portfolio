@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { BriefcaseBusiness, Code2 } from "lucide-react";
+import { Code2 } from "lucide-react";
 import { profile, projects, technologies } from "@/lib/portfolio";
 import { buildTechnologyGroups } from "@/lib/technologies";
 import { validMediaUrl } from "@/lib/urls";
@@ -20,7 +20,7 @@ export default function ProfilePanel({ totalLikes, onContact, headingLevel = "h1
         <aside className="profile-panel" aria-label="Developer profile">
           <header className="topbar">
             <Link className="wordmark" href="/" aria-label="LOTER home"><Code2 size={18} /><span>LOTER</span></Link>
-            <div className="top-actions">{process.env.NODE_ENV !== "production" && <Link className="icon-button" href="/admin" aria-label="Open local comment moderation"><BriefcaseBusiness size={17} /></Link>}</div>
+            <div className="top-actions" />
           </header>
 
           <section className="profile-intro">

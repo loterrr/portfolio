@@ -1,4 +1,19 @@
 import { ApiError } from "./api-error.ts";
+import {
+  ADMIN_COOKIE_NAME,
+  type AdminConfig,
+  buildAdminSessionCookie,
+  buildClearAdminCookie,
+  clientKey,
+  createAdminSessionToken,
+  createLoginRateLimiter,
+  extractCookie,
+  isHttpsRequest,
+  readAdminConfig,
+  verifyAdminPassword,
+  verifyAdminPath,
+  verifyAdminSessionToken,
+} from "./admin-auth.ts";
 import type { CommentPage, ProjectInteraction } from "../interaction-types.ts";
 
 export type InteractionDatabase = {
@@ -16,7 +31,12 @@ export type InteractionDatabase = {
 const cookieName = "scrollfolio_visitor";
 type Handler = (request: Request) => Promise<Response> | Response;
 
-export function createInteractionApi(database: () => InteractionDatabase | Promise<InteractionDatabase>, environment: string | undefined = process.env.NODE_ENV) {
+export function createInteractionApi(
+  database: () => InteractionDatabase | Promise<InteractionDatabase>,
+  _environment: string | undefined = process.env.NODE_ENV,
+  getAdminConfig: () => AdminConfig | null = () => readAdminConfig(),
+) {
+  const loginLimiter = createLoginRateLimiter();
   function endpoint(handler: Handler): Handler {
     return async (request) => {
       try { return await handler(request); }
@@ -87,12 +107,21 @@ export function createInteractionApi(database: () => InteractionDatabase | Promi
     return value.trim();
   }
 
-  function requireLocalOwner(request: Request) {
+  function requireAdmin(request: Request) {
     const url = publicUrl(request);
-    if (environment !== "development" || !["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)
-      || request.headers.get("sec-fetch-site") === "cross-site"
-      || (request.headers.has("origin") && request.headers.get("origin") !== url.origin)) {
-      throw new ApiError(403, "Moderation is available only on the local development server.");
+    if (
+      request.headers.get("sec-fetch-site") === "cross-site" ||
+      (request.headers.has("origin") && request.headers.get("origin") !== url.origin)
+    ) {
+      throw new ApiError(403, "This request must come from the portfolio.");
+    }
+    const config = getAdminConfig();
+    if (!config) {
+      throw new ApiError(403, "Moderation is not configured.");
+    }
+    const token = extractCookie(request, ADMIN_COOKIE_NAME);
+    if (!verifyAdminSessionToken(token, config)) {
+      throw new ApiError(401, "Sign in to moderate comments.");
     }
   }
 
@@ -128,8 +157,39 @@ export function createInteractionApi(database: () => InteractionDatabase | Promi
       await db.addComment(text(input.projectId, "project ID", 100), visitor(request), text(input.name, "display name", 40), text(input.body, "comment", 1000));
       return json({ message: "Submitted for owner review." }, 201);
     }),
+    loginAdmin: endpoint(async (request) => {
+      const input = await body(request);
+      const config = getAdminConfig();
+      if (!config) throw new ApiError(404, "Not found.");
+      const path = typeof input.path === "string" ? input.path : "";
+      const password = typeof input.password === "string" ? input.password : "";
+      if (!verifyAdminPath(path, config)) throw new ApiError(404, "Not found.");
+      const key = clientKey(request);
+      if (loginLimiter.isBlocked(key)) {
+        throw new ApiError(429, "Too many sign-in attempts. Wait 15 minutes and try again.");
+      }
+      if (!verifyAdminPassword(password, config)) {
+        loginLimiter.recordFailure(key);
+        throw new ApiError(401, "Invalid password.");
+      }
+      loginLimiter.reset(key);
+      const token = createAdminSessionToken(config);
+      return json(
+        { authenticated: true },
+        200,
+        { "Set-Cookie": buildAdminSessionCookie(token, isHttpsRequest(request)) },
+      );
+    }),
+    logoutAdmin: endpoint(async (request) => {
+      sameOrigin(request);
+      return json(
+        { authenticated: false },
+        200,
+        { "Set-Cookie": buildClearAdminCookie(isHttpsRequest(request)) },
+      );
+    }),
     getModeration: endpoint(async (request) => {
-      requireLocalOwner(request);
+      requireAdmin(request);
       const params = new URL(request.url).searchParams;
       const status = params.get("status") ?? "pending";
       if (status !== "pending" && status !== "approved") throw new ApiError(400, "Invalid comment status.");
@@ -137,7 +197,7 @@ export function createInteractionApi(database: () => InteractionDatabase | Promi
       return json(await db.listModeration(status, params.get("before")));
     }),
     moderate: endpoint(async (request) => {
-      requireLocalOwner(request);
+      requireAdmin(request);
       const input = await body(request);
       if (input.status !== "approved" && input.status !== "deleted") throw new ApiError(400, "Invalid moderation action.");
       const db = await database();

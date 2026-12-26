@@ -49,7 +49,7 @@ export function buildRobots(env: SeoEnv = process.env): MetadataRoute.Robots {
     rules: {
       userAgent: "*",
       allow: "/",
-      disallow: ["/admin", "/api/"],
+      disallow: ["/api/"],
     },
     sitemap: `${getSiteUrl(env).origin}/sitemap.xml`,
   };
@@ -90,8 +90,8 @@ export function buildManifest(): MetadataRoute.Manifest {
     description: profile.bio,
     start_url: "/",
     display: "standalone",
-    background_color: "#0d0e12",
-    theme_color: "#0d0e12",
+    background_color: "#141412",
+    theme_color: "#141412",
     icons: [
       {
         src: "/icons/192",
