@@ -114,3 +114,54 @@ test("comment pagination does not hide older submissions", () => {
     assert.notEqual(first.comments[49].id, second.comments[0].id);
   } finally { db.close(); }
 });
+
+test("visit recording deduplicates within 30 minutes and aggregates analytics safely", () => {
+  const db = openDatabase(":memory:", catalog);
+  try {
+    const t0 = 1_750_000_000_000;
+    const v1 = db.createVisitor();
+    const v2 = db.createVisitor();
+
+    db.recordVisit(v1, { city: "Cauayan City", province: "Isabela", country: "Philippines" }, t0);
+    db.recordVisit(v1, { city: "Cauayan City", province: "Isabela", country: "Philippines" }, t0 + 5 * 60_000);
+    db.recordVisit(v1, { city: "Cauayan City", province: "Isabela", country: "Philippines" }, t0 + 31 * 60_000);
+    db.recordVisit(v2, { city: "Makati", province: "Metro Manila", country: "Philippines" }, t0 + 40 * 60_000);
+
+    db.setLike("published", v1, true);
+    db.setLike("published", v2, true);
+    db.addComment("published", v1, "Alice", "Great portfolio project!");
+    db.addComment("published", v2, "Bob", "Very clean implementation.");
+    const pendingId = db.listModeration("pending").comments[0].id;
+    db.moderateComment(pendingId, "approved");
+
+    const summary = db.getAnalytics(t0 + 45 * 60_000);
+    assert.equal(summary.totalVisits, 3);
+    assert.equal(summary.uniqueVisitors, 2);
+    assert.equal(summary.visitsLast24h, 3);
+    assert.equal(summary.visitsLast7d, 3);
+    assert.equal(summary.totalLikes, 2);
+    assert.equal(summary.totalComments, 2);
+    assert.equal(summary.approvedComments, 1);
+    assert.equal(summary.pendingComments, 1);
+    assert.deepEqual(summary.projectEngagement, [
+      {
+        projectId: "published",
+        title: "Fixture",
+        likes: 2,
+        approvedComments: 1,
+        pendingComments: 1,
+      },
+    ]);
+    assert.equal(summary.locations.length, 2);
+    assert.deepEqual(summary.locations[0], {
+      city: "Cauayan City",
+      province: "Isabela",
+      country: "Philippines",
+      visits: 2,
+      uniqueVisitors: 1,
+      lastVisitedAt: new Date(t0 + 31 * 60_000).toISOString(),
+    });
+    assert.equal(summary.recentVisits.length, 3);
+    assert.equal("visitorId" in summary.recentVisits[0], false);
+  } finally { db.close(); }
+});

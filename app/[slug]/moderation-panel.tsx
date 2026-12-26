@@ -2,10 +2,12 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, ArrowRight, Check, LogOut, Trash2 } from "lucide-react";
-import type { CommentPage, ProjectComment } from "@/lib/interaction-types";
+import { ArrowLeft, ArrowRight, Check, LogOut, RefreshCw, Trash2 } from "lucide-react";
+import type { AnalyticsSummary, CommentPage, ProjectComment } from "@/lib/interaction-types";
 import { projects } from "@/lib/portfolio";
 import LoadingFeedback from "../loading-feedback";
+
+const numberFormat = new Intl.NumberFormat();
 
 export default function ModerationPanel({
   initialAuthenticated,
@@ -20,8 +22,9 @@ export default function ModerationPanel({
   const [authError, setAuthError] = useState("");
 
   const [comments, setComments] = useState<ProjectComment[]>([]);
-  const [status, setStatus] = useState<"pending" | "approved">("pending");
+  const [status, setStatus] = useState<"pending" | "approved" | "analytics">("pending");
   const [cursor, setCursor] = useState<string | null>(null);
+  const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(null);
   const [loading, setLoading] = useState(initialAuthenticated);
   const [saving, setSaving] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -54,6 +57,12 @@ export default function ModerationPanel({
     async (before?: string | null) => {
       setLoading(true);
       try {
+        if (status === "analytics") {
+          const summary = await moderationFetch<AnalyticsSummary>("moderation/analytics");
+          setAnalytics(summary);
+          setError("");
+          return;
+        }
         const params = new URLSearchParams({ status });
         if (before) params.set("before", before);
         const result = await moderationFetch<CommentPage>(`moderation?${params}`);
@@ -61,7 +70,7 @@ export default function ModerationPanel({
         setCursor(result.nextCursor);
         setError("");
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not load comments.");
+        setError(err instanceof Error ? err.message : "Could not load data.");
       } finally {
         setLoading(false);
       }
@@ -189,8 +198,14 @@ export default function ModerationPanel({
       <p className="admin-warning">
         Approved comments appear for every visitor using this {storageLabel} database.
       </p>
-      <nav className="filters" aria-label="Comment status">
-        {(["pending", "approved"] as const).map((item) => (
+      <nav className="filters" aria-label="Moderation sections">
+        {(
+          [
+            ["pending", "Waiting for review"],
+            ["approved", "Approved"],
+            ["analytics", "Analytics"],
+          ] as const
+        ).map(([item, label]) => (
           <button
             type="button"
             key={item}
@@ -202,10 +217,11 @@ export default function ModerationPanel({
               setComments([]);
               setCursor(null);
               setConfirmDeleteId(null);
+              setError("");
               setStatus(item);
             }}
           >
-            {item === "pending" ? "Waiting for review" : "Approved"}
+            {label}
           </button>
         ))}
       </nav>
@@ -217,52 +233,187 @@ export default function ModerationPanel({
           </button>
         </p>
       )}
-      <div className="admin-list">
-        {comments.map((comment) => (
-          <article className="admin-comment" key={comment.id}>
-            <div>
-              <strong>{comment.name}</strong>
-              <small>
-                {projects.find((project) => project.id === comment.projectId)?.title ?? "Archived project"} ·{" "}
-                {new Date(comment.createdAt).toLocaleString()}
-              </small>
-              <p>{comment.body}</p>
-            </div>
-            <div className="admin-actions">
-              {comment.status === "pending" && confirmDeleteId !== comment.id && (
-                <button type="button" disabled={saving !== null} onClick={() => void moderate(comment.id, "approved")}>
-                  <Check size={14} /> Approve
-                </button>
+      {status === "analytics" ? (
+        <>
+          <div className="admin-analytics-bar">
+            <p className="muted-empty">Estimated from edge geo headers (no IP addresses stored).</p>
+            <button type="button" className="text-link" disabled={loading} onClick={() => void refresh()}>
+              <RefreshCw size={14} aria-hidden="true" /> Refresh
+            </button>
+          </div>
+          {loading && !analytics && <LoadingFeedback label="Loading analytics" />}
+          {analytics && (
+            <>
+              <div className="github-stat-grid">
+                <div className="github-stat">
+                  <strong>{numberFormat.format(analytics.totalVisits)}</strong>
+                  <span>Total visits</span>
+                </div>
+                <div className="github-stat">
+                  <strong>{numberFormat.format(analytics.uniqueVisitors)}</strong>
+                  <span>Unique visitors</span>
+                </div>
+                <div className="github-stat">
+                  <strong>{numberFormat.format(analytics.visitsLast24h)}</strong>
+                  <span>Last 24h</span>
+                </div>
+                <div className="github-stat">
+                  <strong>{numberFormat.format(analytics.visitsLast7d)}</strong>
+                  <span>Last 7 days</span>
+                </div>
+              </div>
+              <div className="github-stat-grid" style={{ marginTop: "10px" }}>
+                <div className="github-stat">
+                  <strong>{numberFormat.format(analytics.totalLikes)}</strong>
+                  <span>Total likes</span>
+                </div>
+                <div className="github-stat">
+                  <strong>{numberFormat.format(analytics.totalComments)}</strong>
+                  <span>Total comments</span>
+                </div>
+                <div className="github-stat">
+                  <strong>{numberFormat.format(analytics.approvedComments)}</strong>
+                  <span>Approved comments</span>
+                </div>
+                <div className="github-stat">
+                  <strong>{numberFormat.format(analytics.pendingComments)}</strong>
+                  <span>Pending review</span>
+                </div>
+              </div>
+              <section className="admin-analytics-section" aria-label="Project likes and comments">
+                <h2>Likes &amp; comments by project</h2>
+                {analytics.projectEngagement.length ? (
+                  <div className="admin-table-wrap">
+                    <table className="admin-places-table">
+                      <thead>
+                        <tr>
+                          <th>Project</th>
+                          <th className="num">Likes</th>
+                          <th className="num">Approved</th>
+                          <th className="num">Pending</th>
+                          <th className="num">Total</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {analytics.projectEngagement.map((item) => (
+                          <tr key={item.projectId}>
+                            <td>{item.title}</td>
+                            <td className="num">{numberFormat.format(item.likes)}</td>
+                            <td className="num">{numberFormat.format(item.approvedComments)}</td>
+                            <td className="num">{numberFormat.format(item.pendingComments)}</td>
+                            <td className="num">
+                              {numberFormat.format(item.likes + item.approvedComments + item.pendingComments)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="muted-empty">No projects found.</p>
+                )}
+              </section>
+              <section className="admin-analytics-section" aria-label="Estimated visitor locations">
+                <h2>Estimated places</h2>
+                {analytics.locations.length ? (
+                  <div className="admin-table-wrap">
+                    <table className="admin-places-table">
+                      <thead>
+                        <tr>
+                          <th>City</th>
+                          <th>Province</th>
+                          <th>Country</th>
+                          <th>Visits</th>
+                          <th>Unique</th>
+                          <th>Last visit</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {analytics.locations.map((loc) => (
+                          <tr key={`${loc.country}-${loc.province}-${loc.city}`}>
+                            <td>{loc.city}</td>
+                            <td>{loc.province}</td>
+                            <td>{loc.country}</td>
+                            <td className="num">{numberFormat.format(loc.visits)}</td>
+                            <td className="num">{numberFormat.format(loc.uniqueVisitors)}</td>
+                            <td>{new Date(loc.lastVisitedAt).toLocaleDateString()}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <p className="muted-empty">No visits recorded yet.</p>
+                )}
+              </section>
+              {analytics.recentVisits.length > 0 && (
+                <section className="admin-analytics-section" aria-label="Recent visits">
+                  <h2>Recent visits</h2>
+                  <ul className="admin-recent-list">
+                    {analytics.recentVisits.map((visit) => (
+                      <li key={visit.id}>
+                        <span>
+                          {visit.city}, {visit.province}, {visit.country}
+                        </span>
+                        <time dateTime={visit.visitedAt}>{new Date(visit.visitedAt).toLocaleString()}</time>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
               )}
-              {confirmDeleteId === comment.id ? (
-                <>
-                  <button
-                    type="button"
-                    className="admin-delete-confirm"
-                    disabled={saving !== null}
-                    onClick={() => void moderate(comment.id, "deleted")}
-                  >
-                    <Trash2 size={14} /> Confirm delete
-                  </button>
-                  <button type="button" disabled={saving !== null} onClick={() => setConfirmDeleteId(null)}>
-                    Cancel
-                  </button>
-                </>
-              ) : (
-                <button type="button" disabled={saving !== null} onClick={() => setConfirmDeleteId(comment.id)}>
-                  <Trash2 size={14} /> Delete
-                </button>
-              )}
-            </div>
-          </article>
-        ))}
-      </div>
-      {loading && <LoadingFeedback label="Loading comments" />}
-      {!loading && !error && !comments.length && <p className="muted-empty">No {status} comments.</p>}
-      {!loading && cursor && (
-        <button type="button" className="text-link" onClick={() => void refresh(cursor)}>
-          Load older comments
-        </button>
+            </>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="admin-list">
+            {comments.map((comment) => (
+              <article className="admin-comment" key={comment.id}>
+                <div>
+                  <strong>{comment.name}</strong>
+                  <small>
+                    {projects.find((project) => project.id === comment.projectId)?.title ?? "Archived project"} ·{" "}
+                    {new Date(comment.createdAt).toLocaleString()}
+                  </small>
+                  <p>{comment.body}</p>
+                </div>
+                <div className="admin-actions">
+                  {comment.status === "pending" && confirmDeleteId !== comment.id && (
+                    <button type="button" disabled={saving !== null} onClick={() => void moderate(comment.id, "approved")}>
+                      <Check size={14} /> Approve
+                    </button>
+                  )}
+                  {confirmDeleteId === comment.id ? (
+                    <>
+                      <button
+                        type="button"
+                        className="admin-delete-confirm"
+                        disabled={saving !== null}
+                        onClick={() => void moderate(comment.id, "deleted")}
+                      >
+                        <Trash2 size={14} /> Confirm delete
+                      </button>
+                      <button type="button" disabled={saving !== null} onClick={() => setConfirmDeleteId(null)}>
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" disabled={saving !== null} onClick={() => setConfirmDeleteId(comment.id)}>
+                      <Trash2 size={14} /> Delete
+                    </button>
+                  )}
+                </div>
+              </article>
+            ))}
+          </div>
+          {loading && <LoadingFeedback label="Loading comments" />}
+          {!loading && !error && !comments.length && <p className="muted-empty">No {status} comments.</p>}
+          {!loading && cursor && (
+            <button type="button" className="text-link" onClick={() => void refresh(cursor)}>
+              Load older comments
+            </button>
+          )}
+        </>
       )}
     </main>
   );

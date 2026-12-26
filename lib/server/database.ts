@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import type { CommentPage, ProjectComment, ProjectInteraction } from "../interaction-types.ts";
+import type { AnalyticsSummary, CommentPage, ProjectComment, ProjectInteraction } from "../interaction-types.ts";
 import { ApiError } from "./api-error.ts";
+import type { VisitLocation } from "./geo.ts";
 
 type CatalogProject = { id: string; slug: string; title: string; status: "published" | "draft" };
 
@@ -46,7 +47,17 @@ export function openDatabase(path: string, catalog: CatalogProject[]) {
       requests INTEGER NOT NULL,
       PRIMARY KEY(visitor_id, action)
     ) STRICT;
-    PRAGMA user_version = 1;
+    CREATE TABLE IF NOT EXISTS visits (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      visitor_id TEXT NOT NULL REFERENCES visitors(id),
+      city TEXT NOT NULL DEFAULT 'Unknown' CHECK(length(city) BETWEEN 1 AND 80),
+      province TEXT NOT NULL DEFAULT 'Unknown' CHECK(length(province) BETWEEN 1 AND 80),
+      country TEXT NOT NULL DEFAULT 'Unknown' CHECK(length(country) BETWEEN 1 AND 80),
+      visited_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS visits_visitor_time ON visits(visitor_id, visited_at DESC);
+    CREATE INDEX IF NOT EXISTS visits_visited_at ON visits(visited_at DESC);
+    PRAGMA user_version = 2;
   `);
 
   function transaction<T>(action: () => T): T {
@@ -160,6 +171,90 @@ export function openDatabase(path: string, catalog: CatalogProject[]) {
         ? db.prepare("DELETE FROM comments WHERE id = ?").run(Number(id))
         : db.prepare("UPDATE comments SET status = 'approved' WHERE id = ?").run(Number(id));
       if (!Number(result.changes)) throw new ApiError(404, "Comment unavailable.");
+    },
+    recordVisit(visitorId: string, location: VisitLocation, nowMs = Date.now()) {
+      const cleanField = (value: string) => value.trim().slice(0, 80) || "Unknown";
+      transaction(() => {
+        if (!hasVisitor(visitorId)) return;
+        const latest = db.prepare("SELECT visited_at FROM visits WHERE visitor_id = ? ORDER BY visited_at DESC LIMIT 1").get(visitorId);
+        if (latest && nowMs - Number(latest.visited_at) < 30 * 60_000) return;
+        db.prepare("INSERT INTO visits(visitor_id, city, province, country, visited_at) VALUES (?, ?, ?, ?, ?)")
+          .run(visitorId, cleanField(location.city), cleanField(location.province), cleanField(location.country), nowMs);
+      });
+    },
+    getAnalytics(nowMs = Date.now()): AnalyticsSummary {
+      const dayAgo = nowMs - 24 * 60 * 60_000;
+      const weekAgo = nowMs - 7 * 24 * 60 * 60_000;
+      const totals = db.prepare(`SELECT
+        COUNT(*) AS totalVisits,
+        COUNT(DISTINCT visitor_id) AS uniqueVisitors,
+        COALESCE(SUM(CASE WHEN visited_at >= ? THEN 1 ELSE 0 END), 0) AS visitsLast24h,
+        COALESCE(SUM(CASE WHEN visited_at >= ? THEN 1 ELSE 0 END), 0) AS visitsLast7d
+        FROM visits`).get(dayAgo, weekAgo);
+      const locationRows = db.prepare(`SELECT
+        city, province, country,
+        COUNT(*) AS visits,
+        COUNT(DISTINCT visitor_id) AS uniqueVisitors,
+        MAX(visited_at) AS lastVisitedAt
+        FROM visits
+        GROUP BY country, province, city
+        ORDER BY visits DESC, lastVisitedAt DESC
+        LIMIT 50`).all();
+      const recentRows = db.prepare(`SELECT
+        CAST(id AS TEXT) AS id, city, province, country, visited_at AS visitedAt
+        FROM visits
+        ORDER BY visited_at DESC, id DESC
+        LIMIT 25`).all();
+      const engagementTotals = db.prepare(`SELECT
+        (SELECT COUNT(*) FROM likes) AS totalLikes,
+        (SELECT COUNT(*) FROM comments WHERE status = 'approved') AS approvedComments,
+        (SELECT COUNT(*) FROM comments WHERE status = 'pending') AS pendingComments`).get();
+      const projectRows = db.prepare(`SELECT
+        p.id AS projectId,
+        p.title AS title,
+        (SELECT COUNT(*) FROM likes l WHERE l.project_id = p.id) AS likes,
+        (SELECT COUNT(*) FROM comments c WHERE c.project_id = p.id AND c.status = 'approved') AS approvedComments,
+        (SELECT COUNT(*) FROM comments c WHERE c.project_id = p.id AND c.status = 'pending') AS pendingComments
+        FROM projects p
+        WHERE p.status = 'published'
+           OR EXISTS (SELECT 1 FROM likes l WHERE l.project_id = p.id)
+           OR EXISTS (SELECT 1 FROM comments c WHERE c.project_id = p.id)
+        ORDER BY (likes + approvedComments + pendingComments) DESC, likes DESC, p.title ASC`).all();
+      const totalLikes = Number(engagementTotals?.totalLikes ?? 0);
+      const approvedComments = Number(engagementTotals?.approvedComments ?? 0);
+      const pendingComments = Number(engagementTotals?.pendingComments ?? 0);
+      return {
+        totalVisits: Number(totals?.totalVisits ?? 0),
+        uniqueVisitors: Number(totals?.uniqueVisitors ?? 0),
+        visitsLast24h: Number(totals?.visitsLast24h ?? 0),
+        visitsLast7d: Number(totals?.visitsLast7d ?? 0),
+        totalLikes,
+        totalComments: approvedComments + pendingComments,
+        approvedComments,
+        pendingComments,
+        locations: locationRows.map((row) => ({
+          city: String(row.city),
+          province: String(row.province),
+          country: String(row.country),
+          visits: Number(row.visits),
+          uniqueVisitors: Number(row.uniqueVisitors),
+          lastVisitedAt: new Date(Number(row.lastVisitedAt)).toISOString(),
+        })),
+        recentVisits: recentRows.map((row) => ({
+          id: String(row.id),
+          city: String(row.city),
+          province: String(row.province),
+          country: String(row.country),
+          visitedAt: new Date(Number(row.visitedAt)).toISOString(),
+        })),
+        projectEngagement: projectRows.map((row) => ({
+          projectId: String(row.projectId),
+          title: String(row.title),
+          likes: Number(row.likes),
+          approvedComments: Number(row.approvedComments),
+          pendingComments: Number(row.pendingComments),
+        })),
+      };
     },
   };
 }

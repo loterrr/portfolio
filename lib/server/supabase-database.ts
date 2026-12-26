@@ -1,7 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
 import { randomUUID } from "node:crypto";
-import type { CommentPage, ProjectComment, ProjectInteraction } from "../interaction-types.ts";
+import type { AnalyticsSummary, CommentPage, LocationBreakdown, ProjectComment, ProjectEngagement, ProjectInteraction, RecentVisit } from "../interaction-types.ts";
 import { ApiError } from "./api-error.ts";
+import type { VisitLocation } from "./geo.ts";
 
 export async function openSupabaseDatabase(url: string, key: string, catalog: { id: string; slug: string; title: string; status: "published" | "draft" }[]) {
   const supabase = createClient(url, key, {
@@ -165,6 +166,182 @@ export async function openSupabaseDatabase(url: string, key: string, catalog: { 
         const { error } = await supabase.from("comments").update({ status: "approved" }).eq("id", Number(id));
         if (error) throw error;
       }
+    },
+    async recordVisit(visitorId: string, location: VisitLocation, nowMs = Date.now()) {
+      const cleanField = (value: string) => value.trim().slice(0, 80) || "Unknown";
+      const { data: latest, error: readError } = await supabase
+        .from("visits")
+        .select("visited_at")
+        .eq("visitor_id", visitorId)
+        .order("visited_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (readError) throw readError;
+      if (latest && nowMs - Number(latest.visited_at) < 30 * 60_000) return;
+
+      const { error } = await supabase.from("visits").insert({
+        visitor_id: visitorId,
+        city: cleanField(location.city),
+        province: cleanField(location.province),
+        country: cleanField(location.country),
+        visited_at: nowMs,
+      });
+      if (error) throw error;
+    },
+    async getAnalytics(nowMs = Date.now()): Promise<AnalyticsSummary> {
+      const [visitsRes, projectsRes, likesRes, commentsRes] = await Promise.all([
+        supabase
+          .from("visits")
+          .select("id, visitor_id, city, province, country, visited_at", { count: "exact" })
+          .order("visited_at", { ascending: false })
+          .limit(5000),
+        supabase.from("projects").select("id, title, status"),
+        supabase.from("likes").select("project_id"),
+        supabase.from("comments").select("project_id, status"),
+      ]);
+
+      if (visitsRes.error) {
+        if (
+          visitsRes.error.code === "42P01" ||
+          visitsRes.error.code === "PGRST205" ||
+          /visits/i.test(visitsRes.error.message ?? "")
+        ) {
+          throw new ApiError(503, "Analytics table not found. Run supabase/migrations/20261226_visits.sql in Supabase.");
+        }
+        throw visitsRes.error;
+      }
+      if (projectsRes.error) throw projectsRes.error;
+      if (likesRes.error) throw likesRes.error;
+      if (commentsRes.error) throw commentsRes.error;
+
+      const rows = visitsRes.data || [];
+      const count = visitsRes.count;
+      const dayAgo = nowMs - 24 * 60 * 60_000;
+      const weekAgo = nowMs - 7 * 24 * 60 * 60_000;
+      const uniqueAll = new Set<string>();
+      let visitsLast24h = 0;
+      let visitsLast7d = 0;
+
+      const grouped = new Map<string, {
+        city: string;
+        province: string;
+        country: string;
+        visits: number;
+        visitors: Set<string>;
+        lastVisitedMs: number;
+      }>();
+
+      for (const row of rows) {
+        const ts = Number(row.visited_at);
+        const visitorId = String(row.visitor_id);
+        uniqueAll.add(visitorId);
+        if (ts >= dayAgo) visitsLast24h += 1;
+        if (ts >= weekAgo) visitsLast7d += 1;
+
+        const city = String(row.city);
+        const province = String(row.province);
+        const country = String(row.country);
+        const key = `${country}\0${province}\0${city}`;
+        const existing = grouped.get(key);
+        if (existing) {
+          existing.visits += 1;
+          existing.visitors.add(visitorId);
+          if (ts > existing.lastVisitedMs) existing.lastVisitedMs = ts;
+        } else {
+          grouped.set(key, {
+            city,
+            province,
+            country,
+            visits: 1,
+            visitors: new Set([visitorId]),
+            lastVisitedMs: ts,
+          });
+        }
+      }
+
+      const locations: LocationBreakdown[] = [...grouped.values()]
+        .sort((a, b) => b.visits - a.visits || b.lastVisitedMs - a.lastVisitedMs)
+        .slice(0, 50)
+        .map((item) => ({
+          city: item.city,
+          province: item.province,
+          country: item.country,
+          visits: item.visits,
+          uniqueVisitors: item.visitors.size,
+          lastVisitedAt: new Date(item.lastVisitedMs).toISOString(),
+        }));
+
+      const recentVisits: RecentVisit[] = rows.slice(0, 25).map((row) => ({
+        id: String(row.id),
+        city: String(row.city),
+        province: String(row.province),
+        country: String(row.country),
+        visitedAt: new Date(Number(row.visited_at)).toISOString(),
+      }));
+
+      const likesByProject = new Map<string, number>();
+      let totalLikes = 0;
+      for (const like of likesRes.data || []) {
+        const pid = String(like.project_id);
+        likesByProject.set(pid, (likesByProject.get(pid) ?? 0) + 1);
+        totalLikes += 1;
+      }
+
+      const approvedByProject = new Map<string, number>();
+      const pendingByProject = new Map<string, number>();
+      let approvedComments = 0;
+      let pendingComments = 0;
+      for (const comment of commentsRes.data || []) {
+        const pid = String(comment.project_id);
+        if (comment.status === "approved") {
+          approvedByProject.set(pid, (approvedByProject.get(pid) ?? 0) + 1);
+          approvedComments += 1;
+        } else if (comment.status === "pending") {
+          pendingByProject.set(pid, (pendingByProject.get(pid) ?? 0) + 1);
+          pendingComments += 1;
+        }
+      }
+
+      const projectEngagement: ProjectEngagement[] = (projectsRes.data || [])
+        .map((project) => {
+          const projectId = String(project.id);
+          return {
+            projectId,
+            title: String(project.title),
+            likes: likesByProject.get(projectId) ?? 0,
+            approvedComments: approvedByProject.get(projectId) ?? 0,
+            pendingComments: pendingByProject.get(projectId) ?? 0,
+            published: project.status === "published",
+          };
+        })
+        .filter((item) => item.published || item.likes > 0 || item.approvedComments > 0 || item.pendingComments > 0)
+        .sort(
+          (a, b) =>
+            b.likes + b.approvedComments + b.pendingComments - (a.likes + a.approvedComments + a.pendingComments) ||
+            b.likes - a.likes ||
+            a.title.localeCompare(b.title),
+        )
+        .map(({ projectId, title, likes, approvedComments: approved, pendingComments: pending }) => ({
+          projectId,
+          title,
+          likes,
+          approvedComments: approved,
+          pendingComments: pending,
+        }));
+
+      return {
+        totalVisits: count ?? rows.length,
+        uniqueVisitors: uniqueAll.size,
+        visitsLast24h,
+        visitsLast7d,
+        totalLikes,
+        totalComments: approvedComments + pendingComments,
+        approvedComments,
+        pendingComments,
+        locations,
+        recentVisits,
+        projectEngagement,
+      };
     },
   };
 }

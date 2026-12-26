@@ -14,7 +14,8 @@ import {
   verifyAdminPath,
   verifyAdminSessionToken,
 } from "./admin-auth.ts";
-import type { CommentPage, ProjectInteraction } from "../interaction-types.ts";
+import { extractVisitLocation, isLikelyBot, type VisitLocation } from "./geo.ts";
+import type { AnalyticsSummary, CommentPage, ProjectInteraction } from "../interaction-types.ts";
 
 export type InteractionDatabase = {
   close?: () => void;
@@ -26,6 +27,8 @@ export type InteractionDatabase = {
   addComment: (projectId: string, visitorId: string, name: string, body: string) => void | Promise<void>;
   listModeration: (status: "pending" | "approved", cursor?: string | null) => CommentPage | Promise<CommentPage>;
   moderateComment: (id: string, status: "approved" | "deleted") => void | Promise<void>;
+  recordVisit: (visitorId: string, location: VisitLocation, nowMs?: number) => void | Promise<void>;
+  getAnalytics: (nowMs?: number) => AnalyticsSummary | Promise<AnalyticsSummary>;
 };
 
 const cookieName = "scrollfolio_visitor";
@@ -136,6 +139,13 @@ export function createInteractionApi(
         const secure = isHttps ? "; Secure" : "";
         headers = { "Set-Cookie": `${cookieName}=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000${secure}` };
       }
+      if (!isLikelyBot(request)) {
+        try {
+          await db.recordVisit(id, extractVisitLocation(request));
+        } catch {
+          // Keep portfolio interactions working even before the visits migration is applied.
+        }
+      }
       return json({ interactions: await db.listInteractions(id) }, 200, headers);
     }),
     like: endpoint(async (request) => {
@@ -203,6 +213,11 @@ export function createInteractionApi(
       const db = await database();
       await db.moderateComment(text(input.id, "comment ID", 15), input.status);
       return json({ saved: true });
+    }),
+    getAnalytics: endpoint(async (request) => {
+      requireAdmin(request);
+      const db = await database();
+      return json(await db.getAnalytics());
     }),
   };
 }

@@ -198,3 +198,88 @@ test("visitor and admin cookies set Secure when forwarded over HTTPS", async () 
     assert.match(loginResponse.headers.get("set-cookie")!, /; Secure\b/);
   } finally { db.close(); }
 });
+
+test("interactions record geo visits, skip bots, and analytics requires admin auth", async () => {
+  const { db, api } = setup("production");
+  try {
+    assert.equal((await api.getAnalytics(request("moderation/analytics"))).status, 401);
+
+    const botResponse = await api.getInteractions(
+      new Request("https://loter.example.com/api/interactions", {
+        headers: {
+          "user-agent": "Googlebot/2.1",
+          "x-vercel-ip-country": "US",
+          "x-vercel-ip-country-region": "CA",
+          "x-vercel-ip-city": "Mountain%20View",
+        },
+      }),
+    );
+    assert.equal(botResponse.status, 200);
+
+    const visitorResponse = await api.getInteractions(
+      new Request("https://loter.example.com/api/interactions", {
+        headers: {
+          "user-agent": "Mozilla/5.0",
+          "x-vercel-ip-country": "PH",
+          "x-vercel-ip-country-region": "ISA",
+          "x-vercel-ip-city": "Cauayan%20City",
+        },
+      }),
+    );
+    assert.equal(visitorResponse.status, 200);
+    const visitorCookie = visitorResponse.headers.get("set-cookie")!.split(";")[0];
+
+    assert.equal(
+      (await api.like(request("interactions", "PUT", { projectId: "fixture", liked: true }, visitorCookie))).status,
+      200,
+    );
+    assert.equal(
+      (await api.comment(request("comments", "POST", {
+        projectId: "fixture",
+        name: "Visitor",
+        body: "Nice project analytics check.",
+        website: "",
+      }, visitorCookie))).status,
+      201,
+    );
+
+    await api.getInteractions(
+      new Request("https://loter.example.com/api/interactions", {
+        headers: {
+          cookie: visitorCookie,
+          "user-agent": "Mozilla/5.0",
+          "x-vercel-ip-country": "PH",
+          "x-vercel-ip-country-region": "ISA",
+          "x-vercel-ip-city": "Cauayan%20City",
+        },
+      }),
+    );
+
+    const adminCookie = await loginAdmin(api);
+    assert.equal(
+      (await api.getAnalytics(new Request("http://127.0.0.1:3000/api/moderation/analytics", {
+        headers: { cookie: adminCookie, "sec-fetch-site": "cross-site" },
+      }))).status,
+      403,
+    );
+
+    const analyticsRes = await api.getAnalytics(request("moderation/analytics", "GET", undefined, adminCookie));
+    assert.equal(analyticsRes.status, 200);
+    const summary = await analyticsRes.json();
+    assert.equal(summary.totalVisits, 1);
+    assert.equal(summary.totalLikes, 1);
+    assert.equal(summary.totalComments, 1);
+    assert.equal(summary.approvedComments, 0);
+    assert.equal(summary.pendingComments, 1);
+    assert.deepEqual(summary.projectEngagement[0], {
+      projectId: "fixture",
+      title: "Fixture",
+      likes: 1,
+      approvedComments: 0,
+      pendingComments: 1,
+    });
+    assert.equal(summary.locations[0].city, "Cauayan City");
+    assert.equal(summary.locations[0].province, "Isabela");
+    assert.equal(summary.locations[0].country, "Philippines");
+  } finally { db.close(); }
+});
