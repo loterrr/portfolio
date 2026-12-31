@@ -1,6 +1,31 @@
-import { ensureWrappedCanvasFonts, preloadWrappedImages, renderWrappedFrame } from "./wrapped-canvas.ts";
-import { TOTAL_DURATION_MS, getCardTimelineState } from "./wrapped-timeline.ts";
-import type { WrappedSummary, WrappedThemeId } from "./wrapped-types.ts";
+import { ensureWrappedCanvasFonts, preloadWrappedImages, renderWrappedTimelineFrame } from "./wrapped-canvas.ts";
+import { CARD_DURATION_MS, TOTAL_DURATION_MS, VIDEO_FPS } from "./wrapped-timeline.ts";
+import { WRAPPED_CARD_IDS, type WrappedSummary, type WrappedThemeId } from "./wrapped-types.ts";
+
+export type WrappedVideoEngine = "webcodecs" | "mediarecorder";
+
+export type WrappedVideoResult = {
+  blob: Blob;
+  extension: "mp4" | "webm";
+  mimeType: string;
+  engine: WrappedVideoEngine;
+  fps: 60;
+};
+
+function yieldToMainThread(): Promise<void> {
+  if (typeof MessageChannel !== "undefined") {
+    return new Promise((resolve) => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => resolve();
+      channel.port2.postMessage(null);
+    });
+  }
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function isAbortError(err: unknown, signal?: AbortSignal): boolean {
+  return Boolean(signal?.aborted) || (err instanceof DOMException && err.name === "AbortError") || (err as Error)?.name === "AbortError";
+}
 
 function pickRecorderMimeType(): { mimeType: string; extension: "mp4" | "webm" } {
   if (typeof MediaRecorder === "undefined") {
@@ -18,32 +43,134 @@ function pickRecorderMimeType(): { mimeType: string; extension: "mp4" | "webm" }
   return { mimeType: "", extension: "webm" };
 }
 
-export async function exportWrappedVideo(
+async function exportWithWebCodecs(
+  canvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
   summary: WrappedSummary,
   themeId: WrappedThemeId,
+  images: Map<string, HTMLImageElement>,
   options: {
     signal?: AbortSignal;
     onProgress?: (cardIndex: number, pct: number) => void;
-  } = {},
-): Promise<{ blob: Blob; extension: "mp4" | "webm"; mimeType: string }> {
-  if (typeof document === "undefined") {
-    throw new Error("Video export requires a browser environment.");
+    onMode?: (engine: WrappedVideoEngine) => void;
+  },
+): Promise<WrappedVideoResult | null> {
+  if (typeof VideoEncoder === "undefined") return null;
+
+  const width = canvas.width;
+  const height = canvas.height;
+  const bitrate = 10_000_000;
+
+  let mb: typeof import("mediabunny");
+  try {
+    mb = await import("mediabunny");
+  } catch {
+    return null;
   }
 
-  await ensureWrappedCanvasFonts();
-  const images = await preloadWrappedImages(summary);
+  let supported = false;
+  try {
+    supported = await mb.canEncodeVideo("avc", {
+      width,
+      height,
+      bitrate,
+      frameRate: VIDEO_FPS,
+    });
+  } catch {
+    return null;
+  }
+  if (!supported) return null;
+
+  options.onMode?.("webcodecs");
+
+  const target = new mb.BufferTarget();
+  const output = new mb.Output({
+    format: new mb.Mp4OutputFormat({ fastStart: "in-memory" }),
+    target,
+  });
+  const videoSource = new mb.CanvasSource(canvas, {
+    codec: "avc",
+    bitrate,
+    keyFrameInterval: 1.5,
+  });
+  output.addVideoTrack(videoSource, { frameRate: VIDEO_FPS });
+
+  const totalFrames = Math.round((TOTAL_DURATION_MS / 1000) * VIDEO_FPS);
+  const frameDurationSec = 1 / VIDEO_FPS;
+  const lastCardIndex = WRAPPED_CARD_IDS.length - 1;
+
+  await output.start();
+
+  try {
+    for (let i = 0; i < totalFrames; i++) {
+      if (options.signal?.aborted) {
+        await output.cancel().catch(() => undefined);
+        throw new DOMException("Export cancelled", "AbortError");
+      }
+
+      const elapsedMs = (i / VIDEO_FPS) * 1000;
+      renderWrappedTimelineFrame(ctx, summary, themeId, elapsedMs, width, height, images, {
+        loopSeam: false,
+      });
+      await videoSource.add(i * frameDurationSec, frameDurationSec);
+
+      if (i % 15 === 0 || i === totalFrames - 1) {
+        const cardIndex = Math.min(lastCardIndex, Math.floor(elapsedMs / CARD_DURATION_MS));
+        const pct = Math.min(100, Math.round(((i + 1) / totalFrames) * 100));
+        options.onProgress?.(cardIndex, pct);
+        await yieldToMainThread();
+      }
+    }
+
+    await output.finalize();
+  } catch (err) {
+    if (isAbortError(err, options.signal)) {
+      throw new DOMException("Export cancelled", "AbortError");
+    }
+    await output.cancel().catch(() => undefined);
+    throw err;
+  }
+
+  if (!target.buffer) {
+    throw new Error("MP4 encoder produced an empty file.");
+  }
+
+  return {
+    blob: new Blob([target.buffer], { type: "video/mp4" }),
+    extension: "mp4",
+    mimeType: "video/mp4",
+    engine: "webcodecs",
+    fps: 60,
+  };
+}
+
+function exportWithMediaRecorder(
+  canvas: HTMLCanvasElement,
+  ctx: CanvasRenderingContext2D,
+  summary: WrappedSummary,
+  themeId: WrappedThemeId,
+  images: Map<string, HTMLImageElement>,
+  options: {
+    signal?: AbortSignal;
+    onProgress?: (cardIndex: number, pct: number) => void;
+    onMode?: (engine: WrappedVideoEngine) => void;
+  },
+): Promise<WrappedVideoResult> {
+  options.onMode?.("mediarecorder");
   const { mimeType, extension } = pickRecorderMimeType();
+  const width = canvas.width;
+  const height = canvas.height;
+  const lastCardIndex = WRAPPED_CARD_IDS.length - 1;
 
-  const width = 1080;
-  const height = 1920;
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Unable to create 2D canvas context.");
+  // Draw frame 0 before recording starts so the stream opens with Cover
+  renderWrappedTimelineFrame(ctx, summary, themeId, 0, width, height, images, {
+    loopSeam: false,
+  });
 
-  const stream = canvas.captureStream(30);
-  const recorder = mimeType ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_000_000 }) : new MediaRecorder(stream);
+  const stream = canvas.captureStream(VIDEO_FPS);
+  const recorder = mimeType
+    ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 10_000_000 })
+    : new MediaRecorder(stream);
   const chunks: BlobPart[] = [];
 
   return new Promise((resolve, reject) => {
@@ -80,7 +207,13 @@ export async function exportWrappedVideo(
       cleanup();
       if (options.signal?.aborted) return;
       const resolvedMime = mimeType || (extension === "mp4" ? "video/mp4" : "video/webm");
-      resolve({ blob: new Blob(chunks, { type: resolvedMime }), extension, mimeType: resolvedMime });
+      resolve({
+        blob: new Blob(chunks, { type: resolvedMime }),
+        extension,
+        mimeType: resolvedMime,
+        engine: "mediarecorder",
+        fps: 60,
+      });
     };
 
     recorder.start(250);
@@ -88,10 +221,12 @@ export async function exportWrappedVideo(
 
     const tick = (now: number) => {
       if (options.signal?.aborted) return;
-      const elapsed = now - start;
-      const state = getCardTimelineState(elapsed);
-      renderWrappedFrame(ctx, summary, themeId, state.cardIndex, state.localTimeMs, width, height, images);
-      options.onProgress?.(state.cardIndex, Math.min(100, Math.round((elapsed / TOTAL_DURATION_MS) * 100)));
+      const elapsed = Math.min(TOTAL_DURATION_MS, now - start);
+      renderWrappedTimelineFrame(ctx, summary, themeId, elapsed, width, height, images, {
+        loopSeam: false,
+      });
+      const cardIndex = Math.min(lastCardIndex, Math.floor(elapsed / CARD_DURATION_MS));
+      options.onProgress?.(cardIndex, Math.min(100, Math.round((elapsed / TOTAL_DURATION_MS) * 100)));
 
       if (elapsed >= TOTAL_DURATION_MS) {
         if (recorder.state !== "inactive") recorder.stop();
@@ -102,4 +237,43 @@ export async function exportWrappedVideo(
 
     rafId = requestAnimationFrame(tick);
   });
+}
+
+export async function exportWrappedVideo(
+  summary: WrappedSummary,
+  themeId: WrappedThemeId,
+  options: {
+    signal?: AbortSignal;
+    onProgress?: (cardIndex: number, pct: number) => void;
+    onMode?: (engine: WrappedVideoEngine) => void;
+  } = {},
+): Promise<WrappedVideoResult> {
+  if (typeof document === "undefined") {
+    throw new Error("Video export requires a browser environment.");
+  }
+
+  await ensureWrappedCanvasFonts();
+  const images = await preloadWrappedImages(summary);
+
+  const width = 1080;
+  const height = 1920;
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Unable to create 2D canvas context.");
+
+  if (options.signal?.aborted) {
+    throw new DOMException("Export cancelled", "AbortError");
+  }
+
+  try {
+    const webCodecsResult = await exportWithWebCodecs(canvas, ctx, summary, themeId, images, options);
+    if (webCodecsResult) return webCodecsResult;
+  } catch (err) {
+    if (isAbortError(err, options.signal)) throw err;
+    // Fall back to real-time 60fps MediaRecorder when WebCodecs fails at runtime
+  }
+
+  return exportWithMediaRecorder(canvas, ctx, summary, themeId, images, options);
 }
