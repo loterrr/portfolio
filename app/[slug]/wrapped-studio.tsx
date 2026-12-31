@@ -1,8 +1,8 @@
 "use client";
 
 import localFont from "next/font/local";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
+import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, type MotionValue } from "motion/react";
 import {
   ChevronLeft,
   ChevronRight,
@@ -16,12 +16,13 @@ import {
   X,
 } from "lucide-react";
 import { exportWrappedGif } from "@/lib/wrapped-gif";
-import { exportWrappedVideo } from "@/lib/wrapped-video";
+import { exportWrappedVideo, type WrappedVideoEngine } from "@/lib/wrapped-video";
 import {
   DEFAULT_WRAPPED_THEME,
   WRAPPED_CHAPTER_TITLES,
   WRAPPED_THEMES,
 } from "@/lib/wrapped-themes";
+import { CARD_DURATION_MS } from "@/lib/wrapped-timeline";
 import {
   WRAPPED_CARD_IDS,
   type WrappedCardId,
@@ -30,6 +31,16 @@ import {
 } from "@/lib/wrapped-types";
 import { createStoreZip } from "@/lib/zip";
 import LoadingFeedback from "../loading-feedback";
+import {
+  AnimatedBar,
+  AnimatedPlate,
+  AnimatedRule,
+  DelayedAnimatedNumber,
+  EDITORIAL_EASE,
+  MaskedReveal,
+  SHEET_TRANSITION_S,
+  StaggerRow,
+} from "./wrapped-motion";
 
 const bodoniModa = localFont({
   src: "../../public/fonts/wrapped/bodoni-moda-400.ttf",
@@ -55,31 +66,55 @@ const jetbrainsMono = localFont({
 });
 
 const numberFormat = new Intl.NumberFormat("en-US");
-const CARD_MS = 3000;
 
-function AnimatedNumber({ value, disabled }: { value: number; disabled: boolean }) {
-  const [display, setDisplay] = useState(disabled ? value : 0);
+const sheetVariants = {
+  enter: (direction: number) => ({
+    x: `${direction * 100}%`,
+    scale: 1,
+    opacity: 0.35,
+  }),
+  center: {
+    x: "0%",
+    scale: 1,
+    opacity: 1,
+    transition: {
+      x: { duration: SHEET_TRANSITION_S, ease: EDITORIAL_EASE },
+      opacity: { duration: 0.32, ease: EDITORIAL_EASE },
+    },
+  },
+  exit: (direction: number) => ({
+    x: `${direction * -14}%`,
+    scale: 0.965,
+    opacity: 0,
+    transition: {
+      duration: SHEET_TRANSITION_S,
+      ease: EDITORIAL_EASE,
+    },
+  }),
+};
 
-  useEffect(() => {
-    if (disabled || value <= 0) {
-      setDisplay(value);
-      return;
-    }
-    let raf = 0;
-    const start = performance.now();
-    const duration = 520;
-    const tick = (now: number) => {
-      const t = Math.min(1, (now - start) / duration);
-      const eased = 1 - Math.pow(1 - t, 3);
-      setDisplay(Math.round(value * eased));
-      if (t < 1) raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [value, disabled]);
-
-  return <>{numberFormat.format(display)}</>;
-}
+const folioVariants = {
+  enter: (direction: number) => ({
+    y: direction * 18,
+    opacity: 0,
+  }),
+  center: {
+    y: 0,
+    opacity: 1,
+    transition: {
+      duration: 0.34,
+      ease: EDITORIAL_EASE,
+    },
+  },
+  exit: (direction: number) => ({
+    y: direction * -18,
+    opacity: 0,
+    transition: {
+      duration: 0.28,
+      ease: EDITORIAL_EASE,
+    },
+  }),
+};
 
 function triggerDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -98,26 +133,48 @@ function WrappedPoster({
   themeId,
   interactive,
   activeIndex,
-  progressPct,
+  direction = 1,
   reducedMotion,
+  holding = false,
+  dragX,
+  activeBarFillRef,
   onStep,
   onJump,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onPointerCancel,
+  shouldSuppressClick,
 }: {
   summary: WrappedSummary;
   cardId: WrappedCardId;
   themeId: WrappedThemeId;
   interactive: boolean;
   activeIndex: number;
-  progressPct: number;
+  direction?: 1 | -1;
   reducedMotion: boolean;
+  holding?: boolean;
+  dragX?: MotionValue<number>;
+  activeBarFillRef?: RefObject<HTMLSpanElement | null>;
   onStep?: (delta: number) => void;
   onJump?: (index: number) => void;
+  onPointerDown?: (event: ReactPointerEvent<HTMLElement>) => void;
+  onPointerMove?: (event: ReactPointerEvent<HTMLElement>) => void;
+  onPointerUp?: (event: ReactPointerEvent<HTMLElement>) => void;
+  onPointerCancel?: (event: ReactPointerEvent<HTMLElement>) => void;
+  shouldSuppressClick?: () => boolean;
 }) {
   const cardIndex = WRAPPED_CARD_IDS.indexOf(cardId);
   const indexLabel = `${String(cardIndex + 1).padStart(2, "0")} / 09`;
+  const motionActive = interactive && !reducedMotion;
   const gh = summary.github;
   const db = summary.db;
   const topBuild = summary.topBuild;
+
+  const handleZoneClick = (delta: number) => {
+    if (shouldSuppressClick?.()) return;
+    onStep?.(delta);
+  };
 
   const renderBody = () => {
     switch (cardId) {
@@ -129,17 +186,32 @@ function WrappedPoster({
           <div className="wrapped-poster-stack">
             <div className="wrapped-cover-top">
               {summary.profile.avatarUrl ? (
-                <img
-                  className="wrapped-avatar"
-                  src={summary.profile.avatarUrl}
-                  alt={summary.profile.name}
-                />
+                <AnimatedPlate
+                  active={motionActive}
+                  delay={0}
+                  duration={0.44}
+                  nonBlank={true}
+                  className="wrapped-avatar-clip"
+                >
+                  <img
+                    className="wrapped-avatar"
+                    src={summary.profile.avatarUrl}
+                    alt={summary.profile.name}
+                  />
+                </AnimatedPlate>
               ) : null}
-              <div className="wrapped-hero-num wrapped-hero-year">{summary.year}</div>
+              <MaskedReveal active={motionActive} delay={0} duration={0.46} nonBlank={true}>
+                <div className="wrapped-hero-num wrapped-hero-year">{summary.year}</div>
+              </MaskedReveal>
             </div>
             <div className="wrapped-cover-copy">
-              <h2 className="wrapped-headline">{summary.profile.name}</h2>
-              <p className="wrapped-lead">{thesis}</p>
+              <AnimatedRule active={motionActive} delay={0.12} duration={0.44} />
+              <MaskedReveal active={motionActive} delay={0.18} duration={0.46}>
+                <h2 className="wrapped-headline">{summary.profile.name}</h2>
+              </MaskedReveal>
+              <StaggerRow active={motionActive} delay={0.28} duration={0.42} offsetY={10}>
+                <p className="wrapped-lead">{thesis}</p>
+              </StaggerRow>
             </div>
           </div>
         );
@@ -149,49 +221,69 @@ function WrappedPoster({
         if (!gh) {
           return (
             <div className="wrapped-poster-stack wrapped-center-stack">
-              <h2 className="wrapped-headline">GitHub stats unavailable</h2>
-              <p className="wrapped-lead">
-                Configure GITHUB_TOKEN to include annual repository and streak telemetry
-              </p>
+              <MaskedReveal active={motionActive} delay={0.04} duration={0.48}>
+                <h2 className="wrapped-headline">GitHub stats unavailable</h2>
+              </MaskedReveal>
+              <StaggerRow active={motionActive} delay={0.16} duration={0.42} offsetY={10}>
+                <p className="wrapped-lead">
+                  Configure GITHUB_TOKEN to include annual repository and streak telemetry
+                </p>
+              </StaggerRow>
             </div>
           );
         }
         return (
           <div className="wrapped-poster-stack">
             <div>
-              <div className="wrapped-hero-num">
-                <AnimatedNumber value={gh.contributions.total} disabled={!interactive || reducedMotion} />
-              </div>
-              <p className="wrapped-lead">
-                contributions across {numberFormat.format(gh.contributions.activeDays)} active days
-              </p>
+              <MaskedReveal active={motionActive} delay={0.04} duration={0.46}>
+                <div className="wrapped-hero-num">
+                  <DelayedAnimatedNumber
+                    value={gh.contributions.total}
+                    disabled={!motionActive}
+                    delayMs={60}
+                    durationMs={740}
+                  />
+                </div>
+              </MaskedReveal>
+              <StaggerRow active={motionActive} delay={0.15} duration={0.42} offsetY={10}>
+                <p className="wrapped-lead">
+                  contributions across {numberFormat.format(gh.contributions.activeDays)} active days
+                </p>
+              </StaggerRow>
             </div>
             <div className="wrapped-dot-matrix" aria-hidden="true">
-              {gh.heatmap.map((lv, idx) => (
-                <span
-                  key={idx}
-                  className="wrapped-dot"
-                  data-lv={lv}
-                  style={
-                    interactive && !reducedMotion
-                      ? { animationDelay: `${Math.floor(idx / 7) * 16}ms` }
-                      : undefined
-                  }
-                />
-              ))}
+              {gh.heatmap.map((lv, idx) => {
+                const col = Math.floor(idx / 7);
+                const row = idx % 7;
+                return (
+                  <span
+                    key={idx}
+                    className={`wrapped-dot ${motionActive ? "is-animated" : ""}`}
+                    data-lv={lv}
+                    style={
+                      motionActive
+                        ? { animationDelay: `${col * 16 + row * 18}ms` }
+                        : undefined
+                    }
+                  />
+                );
+              })}
             </div>
-            <div className="wrapped-tri-footer">
-              <div>
-                <span>Longest streak</span>
-                <strong>{gh.contributions.longestStreak} days</strong>
-              </div>
-              <div>
-                <span>Pull requests</span>
-                <strong>{numberFormat.format(gh.contributions.pullRequests)}</strong>
-              </div>
-              <div>
-                <span>Peak month</span>
-                <strong>{gh.contributions.peakMonth}</strong>
+            <div className="wrapped-tri-wrap">
+              <AnimatedRule active={motionActive} delay={0.32} duration={0.48} />
+              <div className="wrapped-tri-footer">
+                <StaggerRow active={motionActive} delay={0.42} duration={0.38} offsetY={10}>
+                  <span>Longest streak</span>
+                  <strong>{gh.contributions.longestStreak} days</strong>
+                </StaggerRow>
+                <StaggerRow active={motionActive} delay={0.5} duration={0.38} offsetY={10}>
+                  <span>Pull requests</span>
+                  <strong>{numberFormat.format(gh.contributions.pullRequests)}</strong>
+                </StaggerRow>
+                <StaggerRow active={motionActive} delay={0.58} duration={0.38} offsetY={10}>
+                  <span>Peak month</span>
+                  <strong>{gh.contributions.peakMonth}</strong>
+                </StaggerRow>
               </div>
             </div>
           </div>
@@ -204,19 +296,30 @@ function WrappedPoster({
         return (
           <div className="wrapped-poster-stack">
             <div>
-              <h2 className="wrapped-headline">
-                {gh ? `${numberFormat.format(gh.publicRepositories)} public repositories` : "Public repositories"}
-              </h2>
-              <p className="wrapped-lead">
-                {gh
-                  ? `${numberFormat.format(gh.contributions.newRepositories)} new repositories started in ${summary.year}`
-                  : "Repository activity unavailable"}
-              </p>
+              <MaskedReveal active={motionActive} delay={0.04} duration={0.46}>
+                <h2 className="wrapped-headline">
+                  {gh ? `${numberFormat.format(gh.publicRepositories)} public repositories` : "Public repositories"}
+                </h2>
+              </MaskedReveal>
+              <StaggerRow active={motionActive} delay={0.16} duration={0.42} offsetY={10}>
+                <p className="wrapped-lead">
+                  {gh
+                    ? `${numberFormat.format(gh.contributions.newRepositories)} new repositories started in ${summary.year}`
+                    : "Repository activity unavailable"}
+                </p>
+              </StaggerRow>
             </div>
             <div className="wrapped-rank-list">
               {repos.length > 0 ? (
                 repos.map((repo, idx) => (
-                  <div key={repo.name} className="wrapped-rank-row">
+                  <StaggerRow
+                    key={repo.name}
+                    active={motionActive}
+                    delay={0.2 + idx * 0.1}
+                    duration={0.42}
+                    offsetY={12}
+                    className="wrapped-rank-row"
+                  >
                     <div className="wrapped-rank-top">
                       <strong style={{ fontSize: idx === 0 ? "16px" : "14px" }}>
                         #{idx + 1} {repo.name}
@@ -224,12 +327,15 @@ function WrappedPoster({
                       <span className="wrapped-caption">{repo.language}</span>
                     </div>
                     <div className="wrapped-bar-track">
-                      <div
-                        className={`wrapped-bar-fill ${idx === 0 ? "is-accent" : ""}`}
-                        style={{ width: `${Math.max(12, Math.round((repo.commits / maxCommits) * 100))}%` }}
+                      <AnimatedBar
+                        widthPct={Math.max(12, Math.round((repo.commits / maxCommits) * 100))}
+                        accent={idx === 0}
+                        active={motionActive}
+                        delay={0.28 + idx * 0.11}
+                        duration={0.58}
                       />
                     </div>
-                  </div>
+                  </StaggerRow>
                 ))
               ) : (
                 <p className="wrapped-caption">No public repository commits recorded in {summary.year}</p>
@@ -252,35 +358,73 @@ function WrappedPoster({
         return (
           <div className="wrapped-poster-stack">
             <div>
-              <h2 className="wrapped-headline">
-                {lead ? `${lead.name} led at ${lead.percent}%` : `${summary.topStack[0] ?? "TypeScript"} led the stack`}
-              </h2>
-              <p className="wrapped-lead">
-                {lead ? "Share of public repository bytes" : "Primary technologies across shipped builds"}
-              </p>
+              <MaskedReveal active={motionActive} delay={0.04} duration={0.46}>
+                <h2 className="wrapped-headline">
+                  {lead ? `${lead.name} led at ${lead.percent}%` : `${summary.topStack[0] ?? "TypeScript"} led the stack`}
+                </h2>
+              </MaskedReveal>
+              <StaggerRow active={motionActive} delay={0.16} duration={0.42} offsetY={10}>
+                <p className="wrapped-lead">
+                  {lead ? "Share of public repository bytes" : "Primary technologies across shipped builds"}
+                </p>
+              </StaggerRow>
             </div>
             {langs.length > 0 ? (
               <div className="wrapped-stack-body">
-                <div className="wrapped-ribbon" aria-hidden="true">
-                  {langs.map((l, idx) => (
-                    <span
-                      key={l.name}
-                      style={{ width: `${Math.max(4, l.percent)}%`, background: shades[idx] ?? shades[4] }}
-                    />
-                  ))}
-                </div>
+                {motionActive ? (
+                  <motion.div
+                    className="wrapped-ribbon"
+                    aria-hidden="true"
+                    initial={{ scaleX: 0 }}
+                    animate={{ scaleX: 1 }}
+                    transition={{ duration: 0.62, delay: 0.2, ease: EDITORIAL_EASE }}
+                    style={{ transformOrigin: "left" }}
+                  >
+                    {langs.map((l, idx) => (
+                      <span
+                        key={l.name}
+                        style={{ width: `${Math.max(4, l.percent)}%`, background: shades[idx] ?? shades[4] }}
+                      />
+                    ))}
+                  </motion.div>
+                ) : (
+                  <div className="wrapped-ribbon" aria-hidden="true">
+                    {langs.map((l, idx) => (
+                      <span
+                        key={l.name}
+                        style={{ width: `${Math.max(4, l.percent)}%`, background: shades[idx] ?? shades[4] }}
+                      />
+                    ))}
+                  </div>
+                )}
                 <div className="wrapped-rule-list">
-                  {langs.map((l) => (
-                    <div key={l.name} className="wrapped-rule-row">
-                      <span>{l.name}</span>
-                      <strong>{l.percent}%</strong>
+                  {langs.map((l, idx) => (
+                    <div key={l.name} className="wrapped-rule-item">
+                      <StaggerRow
+                        active={motionActive}
+                        delay={0.28 + idx * 0.08}
+                        duration={0.4}
+                        offsetY={10}
+                        className="wrapped-rule-row"
+                      >
+                        <span>{l.name}</span>
+                        <strong>{l.percent}%</strong>
+                      </StaggerRow>
+                      {idx < langs.length - 1 ? (
+                        <AnimatedRule active={motionActive} delay={0.3 + idx * 0.08} duration={0.4} />
+                      ) : null}
                     </div>
                   ))}
                 </div>
               </div>
             ) : null}
-            <div className="wrapped-caption wrapped-top-rule">
-              {summary.topStack.join(" · ") || "TypeScript · React · Next.js"}
+            <div>
+              <AnimatedRule active={motionActive} delay={0.52} duration={0.44} />
+              <StaggerRow active={motionActive} delay={0.6} duration={0.4} offsetY={8}>
+                <div className="wrapped-caption wrapped-top-copy">
+                  {summary.topStack.join(" · ") || "TypeScript · React · Next.js"}
+                </div>
+              </StaggerRow>
             </div>
           </div>
         );
@@ -293,25 +437,46 @@ function WrappedPoster({
         return (
           <div className="wrapped-poster-stack">
             <div>
-              <div className="wrapped-hero-num">
-                <AnimatedNumber value={summary.projects.length} disabled={!interactive || reducedMotion} />
-              </div>
-              <p className="wrapped-lead">projects in this edition</p>
+              <MaskedReveal active={motionActive} delay={0.04} duration={0.46}>
+                <div className="wrapped-hero-num">
+                  <DelayedAnimatedNumber
+                    value={summary.projects.length}
+                    disabled={!motionActive}
+                    delayMs={60}
+                    durationMs={680}
+                  />
+                </div>
+              </MaskedReveal>
+              <StaggerRow active={motionActive} delay={0.15} duration={0.42} offsetY={10}>
+                <p className="wrapped-lead">projects in this edition</p>
+              </StaggerRow>
             </div>
             {images.length > 0 ? (
               <div className={`wrapped-triptych count-${images.length}`}>
                 {images.map((item, idx) => (
-                  <img
+                  <AnimatedPlate
                     key={item.id}
-                    className={`wrapped-triptych-img ${idx === 0 ? "is-main" : ""}`}
-                    src={item.thumbnailUrl!}
-                    alt={item.title}
-                  />
+                    active={motionActive}
+                    delay={0.14 + idx * 0.1}
+                    duration={0.56}
+                    className={`wrapped-triptych-clip ${idx === 0 ? "is-main" : ""}`}
+                  >
+                    <img
+                      className="wrapped-triptych-img"
+                      src={item.thumbnailUrl!}
+                      alt={item.title}
+                    />
+                  </AnimatedPlate>
                 ))}
               </div>
             ) : null}
-            <div className="wrapped-caption wrapped-top-rule">
-              {roster ? `${roster}${extra}` : `No projects matched ${summary.year}`}
+            <div>
+              <AnimatedRule active={motionActive} delay={0.44} duration={0.44} />
+              <StaggerRow active={motionActive} delay={0.52} duration={0.42} offsetY={8}>
+                <div className="wrapped-caption wrapped-top-copy">
+                  {roster ? `${roster}${extra}` : `No projects matched ${summary.year}`}
+                </div>
+              </StaggerRow>
             </div>
           </div>
         );
@@ -323,28 +488,47 @@ function WrappedPoster({
         return (
           <div className="wrapped-poster-stack">
             <div>
-              <div className="wrapped-hero-num">
-                <AnimatedNumber value={db.uniqueVisitors} disabled={!interactive || reducedMotion} />
-              </div>
-              <p className="wrapped-lead">
-                people explored {numberFormat.format(db.totalVisits)} visits
-              </p>
+              <MaskedReveal active={motionActive} delay={0.04} duration={0.46}>
+                <div className="wrapped-hero-num">
+                  <DelayedAnimatedNumber
+                    value={db.uniqueVisitors}
+                    disabled={!motionActive}
+                    delayMs={60}
+                    durationMs={740}
+                  />
+                </div>
+              </MaskedReveal>
+              <StaggerRow active={motionActive} delay={0.15} duration={0.42} offsetY={10}>
+                <p className="wrapped-lead">
+                  people explored {numberFormat.format(db.totalVisits)} visits
+                </p>
+              </StaggerRow>
             </div>
             <div className="wrapped-rank-list">
               {places.length > 0 ? (
                 places.map((pl, idx) => (
-                  <div key={`${pl.country}-${pl.province}-${pl.city}`} className="wrapped-rank-row">
+                  <StaggerRow
+                    key={`${pl.country}-${pl.province}-${pl.city}`}
+                    active={motionActive}
+                    delay={0.2 + idx * 0.09}
+                    duration={0.4}
+                    offsetY={12}
+                    className="wrapped-rank-row"
+                  >
                     <div className="wrapped-rank-top">
                       <span>{pl.city}, {pl.country}</span>
                       <strong>{numberFormat.format(pl.visits)}</strong>
                     </div>
                     <div className="wrapped-bar-track">
-                      <div
-                        className={`wrapped-bar-fill ${idx === 0 ? "is-accent" : ""}`}
-                        style={{ width: `${Math.max(10, Math.round((pl.visits / maxVisits) * 100))}%` }}
+                      <AnimatedBar
+                        widthPct={Math.max(10, Math.round((pl.visits / maxVisits) * 100))}
+                        accent={idx === 0}
+                        active={motionActive}
+                        delay={0.27 + idx * 0.1}
+                        duration={0.56}
                       />
                     </div>
-                  </div>
+                  </StaggerRow>
                 ))
               ) : (
                 <p className="wrapped-caption">No visits recorded in {summary.year} yet</p>
@@ -359,25 +543,59 @@ function WrappedPoster({
           <div className="wrapped-poster-stack">
             <div className="wrapped-plate-wrap">
               {topBuild?.thumbnailUrl ? (
-                <img className="wrapped-plate-img" src={topBuild.thumbnailUrl} alt={topBuild.title} />
+                <AnimatedPlate
+                  active={motionActive}
+                  delay={0.08}
+                  duration={0.58}
+                  className="wrapped-hero-plate-clip"
+                >
+                  <img className="wrapped-plate-img" src={topBuild.thumbnailUrl} alt={topBuild.title} />
+                </AnimatedPlate>
               ) : null}
-              <div className="wrapped-caption">
-                {topBuild
-                  ? `${topBuild.title} · ${numberFormat.format(topBuild.likes)} of ${numberFormat.format(db.totalLikes)} total likes`
-                  : `${numberFormat.format(db.totalLikes)} total likes`}
-              </div>
+              <StaggerRow active={motionActive} delay={0.2} duration={0.42} offsetY={8}>
+                <div className="wrapped-caption">
+                  {topBuild ? (
+                    <>
+                      {topBuild.title} ·{" "}
+                      <DelayedAnimatedNumber
+                        value={topBuild.likes}
+                        disabled={!motionActive}
+                        delayMs={120}
+                        durationMs={680}
+                      />{" "}
+                      of {numberFormat.format(db.totalLikes)} total likes
+                    </>
+                  ) : (
+                    <>
+                      <DelayedAnimatedNumber
+                        value={db.totalLikes}
+                        disabled={!motionActive}
+                        delayMs={120}
+                        durationMs={680}
+                      />{" "}
+                      total likes
+                    </>
+                  )}
+                </div>
+              </StaggerRow>
             </div>
             {db.featuredQuote ? (
               <div className="wrapped-quote-wrap">
-                <p className="wrapped-quote">“{db.featuredQuote.body}”</p>
-                <div className="wrapped-caption">
-                  {db.featuredQuote.name} · {db.featuredQuote.projectTitle}
-                </div>
+                <MaskedReveal active={motionActive} delay={0.28} duration={0.5}>
+                  <p className="wrapped-quote">“{db.featuredQuote.body}”</p>
+                </MaskedReveal>
+                <StaggerRow active={motionActive} delay={0.48} duration={0.4} offsetY={8}>
+                  <div className="wrapped-caption">
+                    {db.featuredQuote.name} · {db.featuredQuote.projectTitle}
+                  </div>
+                </StaggerRow>
               </div>
             ) : (
-              <p className="wrapped-quote">
-                {numberFormat.format(db.totalLikes)} likes and {numberFormat.format(db.approvedComments)} approved comments in {summary.year}
-              </p>
+              <MaskedReveal active={motionActive} delay={0.26} duration={0.5}>
+                <p className="wrapped-quote">
+                  {numberFormat.format(db.totalLikes)} likes and {numberFormat.format(db.approvedComments)} approved comments in {summary.year}
+                </p>
+              </MaskedReveal>
             )}
           </div>
         );
@@ -386,14 +604,29 @@ function WrappedPoster({
         return (
           <div className="wrapped-poster-stack">
             <div>
-              <div className="wrapped-caption">Earned from {summary.year} work</div>
-              <h2 className="wrapped-headline wrapped-persona-title">{summary.persona.title}</h2>
+              <StaggerRow active={motionActive} delay={0.04} duration={0.38} offsetY={8}>
+                <div className="wrapped-caption">Earned from {summary.year} work</div>
+              </StaggerRow>
+              <MaskedReveal active={motionActive} delay={0.12} duration={0.5}>
+                <h2 className="wrapped-headline wrapped-persona-title">{summary.persona.title}</h2>
+              </MaskedReveal>
             </div>
             <div className="wrapped-rule-list">
-              {summary.persona.evidence.map(([label, val]) => (
-                <div key={label} className="wrapped-rule-row">
-                  <span>{label}</span>
-                  <strong>{val}</strong>
+              {summary.persona.evidence.map(([label, val], idx) => (
+                <div key={label} className="wrapped-rule-item">
+                  <StaggerRow
+                    active={motionActive}
+                    delay={0.34 + idx * 0.09}
+                    duration={0.4}
+                    offsetY={12}
+                    className="wrapped-rule-row"
+                  >
+                    <span>{label}</span>
+                    <strong>{val}</strong>
+                  </StaggerRow>
+                  {idx < summary.persona.evidence.length - 1 ? (
+                    <AnimatedRule active={motionActive} delay={0.38 + idx * 0.09} duration={0.42} />
+                  ) : null}
                 </div>
               ))}
             </div>
@@ -414,18 +647,35 @@ function WrappedPoster({
           <div className="wrapped-poster-stack">
             <div className="wrapped-summary-head">
               {summary.profile.avatarUrl ? (
-                <img className="wrapped-mini-avatar" src={summary.profile.avatarUrl} alt={summary.profile.name} />
+                <AnimatedPlate active={motionActive} delay={0.06} duration={0.46} className="wrapped-mini-avatar-clip">
+                  <img className="wrapped-mini-avatar" src={summary.profile.avatarUrl} alt={summary.profile.name} />
+                </AnimatedPlate>
               ) : null}
               <div>
-                <div className="wrapped-summary-title">{summary.year} Wrapped</div>
-                <div className="wrapped-caption">{summary.profile.name}</div>
+                <MaskedReveal active={motionActive} delay={0.06} duration={0.46}>
+                  <div className="wrapped-summary-title">{summary.year} Wrapped</div>
+                </MaskedReveal>
+                <StaggerRow active={motionActive} delay={0.14} duration={0.38} offsetY={6}>
+                  <div className="wrapped-caption">{summary.profile.name}</div>
+                </StaggerRow>
               </div>
             </div>
             <div className="wrapped-rule-list">
-              {rows.map(([label, val]) => (
-                <div key={label} className="wrapped-rule-row">
-                  <span>{label}</span>
-                  <strong>{val}</strong>
+              {rows.map(([label, val], idx) => (
+                <div key={label} className="wrapped-rule-item">
+                  <StaggerRow
+                    active={motionActive}
+                    delay={0.28 + idx * 0.08}
+                    duration={0.4}
+                    offsetY={10}
+                    className="wrapped-rule-row"
+                  >
+                    <span>{label}</span>
+                    <strong>{val}</strong>
+                  </StaggerRow>
+                  {idx < rows.length - 1 ? (
+                    <AnimatedRule active={motionActive} delay={0.32 + idx * 0.08} duration={0.4} />
+                  ) : null}
                 </div>
               ))}
             </div>
@@ -436,7 +686,16 @@ function WrappedPoster({
   };
 
   return (
-    <article className="wrapped-poster" data-theme={themeId} aria-label={`${indexLabel} ${WRAPPED_CHAPTER_TITLES[cardId]}`}>
+    <article
+      className={`wrapped-poster ${interactive ? "is-interactive" : ""}`}
+      data-theme={themeId}
+      data-holding={holding ? "true" : undefined}
+      aria-label={`${indexLabel} ${WRAPPED_CHAPTER_TITLES[cardId]}`}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerCancel}
+    >
       {interactive ? (
         <>
           <div className="wrapped-story-bars">
@@ -448,44 +707,85 @@ function WrappedPoster({
                 onClick={() => onJump?.(i)}
                 aria-label={`Jump to ${WRAPPED_CHAPTER_TITLES[id]}`}
               >
-                <span style={i === activeIndex ? { width: `${progressPct}%` } : undefined} />
+                <span
+                  ref={i === activeIndex ? activeBarFillRef : undefined}
+                  style={i === activeIndex ? { transform: "scaleX(0)" } : undefined}
+                />
               </button>
             ))}
           </div>
           <button
             type="button"
             className="wrapped-tap-zone is-prev"
-            onClick={() => onStep?.(-1)}
+            onClick={() => handleZoneClick(-1)}
             aria-label="Previous card"
           />
           <button
             type="button"
             className="wrapped-tap-zone is-next"
-            onClick={() => onStep?.(1)}
+            onClick={() => handleZoneClick(1)}
             aria-label="Next card"
           />
         </>
       ) : null}
 
       <header className="wrapped-folio-head">
-        <span className="wrapped-folio-idx">{indexLabel}</span>
-        <span>{WRAPPED_CHAPTER_TITLES[cardId]}</span>
+        <div className="wrapped-folio-slot">
+          {motionActive ? (
+            <AnimatePresence initial={false} custom={direction} mode="popLayout">
+              <motion.span
+                key={indexLabel}
+                custom={direction}
+                variants={folioVariants}
+                initial="enter"
+                animate="center"
+                exit="exit"
+                className="wrapped-folio-idx"
+              >
+                {indexLabel}
+              </motion.span>
+            </AnimatePresence>
+          ) : (
+            <span className="wrapped-folio-idx">{indexLabel}</span>
+          )}
+        </div>
+        <div className="wrapped-folio-slot is-right">
+          {motionActive ? (
+            <AnimatePresence initial={false} custom={direction} mode="popLayout">
+              <motion.span
+                key={cardId}
+                custom={direction}
+                variants={folioVariants}
+                initial="enter"
+                animate="center"
+                exit="exit"
+              >
+                {WRAPPED_CHAPTER_TITLES[cardId]}
+              </motion.span>
+            </AnimatePresence>
+          ) : (
+            <span>{WRAPPED_CHAPTER_TITLES[cardId]}</span>
+          )}
+        </div>
       </header>
 
       <div className="wrapped-poster-body">
-        {interactive && !reducedMotion ? (
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={`${cardId}-${summary.year}-${summary.includeUndated}-${summary.includeDrafts}`}
-              initial={{ opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -6 }}
-              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-              className="wrapped-poster-motion"
-            >
-              {renderBody()}
-            </motion.div>
-          </AnimatePresence>
+        {motionActive ? (
+          <motion.div className="wrapped-poster-stage" style={dragX ? { x: dragX } : undefined}>
+            <AnimatePresence initial={false} custom={direction} mode="popLayout">
+              <motion.div
+                key={`${cardId}-${summary.year}-${summary.includeUndated}-${summary.includeDrafts}`}
+                custom={direction}
+                variants={sheetVariants}
+                initial="enter"
+                animate="center"
+                exit="exit"
+                className="wrapped-poster-motion"
+              >
+                {renderBody()}
+              </motion.div>
+            </AnimatePresence>
+          </motion.div>
         ) : (
           renderBody()
         )}
@@ -509,23 +809,41 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
   const [includeDrafts, setIncludeDrafts] = useState(false);
   const [theme, setTheme] = useState<WrappedThemeId>(DEFAULT_WRAPPED_THEME);
   const [viewMode, setViewMode] = useState<"player" | "grid">("player");
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [{ index: activeIndex, direction }, setSlide] = useState<{ index: number; direction: 1 | -1 }>({
+    index: 0,
+    direction: 1,
+  });
   const [playing, setPlaying] = useState(false);
-  const [progressPct, setProgressPct] = useState(0);
+  const [holding, setHolding] = useState(false);
   const [included, setIncluded] = useState<boolean[]>(() => WRAPPED_CARD_IDS.map(() => true));
 
   const [summary, setSummary] = useState<WrappedSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [statusMessage, setStatusMessage] = useState(
-    "Ready to share to Instagram or Facebook Stories, or export as GIF, Video Reel, or ZIP",
+    "Ready to share to Instagram or Facebook Stories, or export as 50fps GIF, 60fps MP4, or ZIP",
   );
   const [exportProgress, setExportProgress] = useState<{ label: string; pct: number } | null>(null);
   const [readyVideo, setReadyVideo] = useState<{ file: File; filename: string } | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
-  const playStartRef = useRef(0);
   const requestSeqRef = useRef(0);
+  const activeBarFillRef = useRef<HTMLSpanElement | null>(null);
+  const accumulatedMsRef = useRef(0);
+  const segmentStartRef = useRef(0);
+  const videoEngineRef = useRef<WrappedVideoEngine>("webcodecs");
+
+  const dragX = useMotionValue(0);
+  const holdTimerRef = useRef<number | null>(null);
+  const suppressClickRef = useRef(false);
+  const gestureRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startTime: number;
+    dragged: boolean;
+    held: boolean;
+  } | null>(null);
 
   const loadSummary = useCallback(
     async (externalSignal?: AbortSignal) => {
@@ -580,35 +898,168 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
     setReadyVideo(null);
   }, [theme]);
 
+  const clearHoldTimer = useCallback(() => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  }, []);
+
   useEffect(() => {
-    if (!playing || reducedMotion || viewMode !== "player") return;
+    return () => {
+      clearHoldTimer();
+    };
+  }, [clearHoldTimer]);
+
+  // Reset active bar progress on slide change
+  useEffect(() => {
+    accumulatedMsRef.current = 0;
+    if (activeBarFillRef.current) {
+      activeBarFillRef.current.style.transform = "scaleX(0)";
+    }
+  }, [activeIndex]);
+
+  // Compositor-driven 60fps story progress bar (no React setState per frame)
+  useEffect(() => {
+    if (!playing || holding || reducedMotion || viewMode !== "player") return;
     let raf = 0;
-    playStartRef.current = performance.now();
+    segmentStartRef.current = performance.now();
+
     const tick = (now: number) => {
-      const elapsed = now - playStartRef.current;
-      if (elapsed >= CARD_MS) {
-        setActiveIndex((prev) => (prev + 1) % WRAPPED_CARD_IDS.length);
-        setProgressPct(0);
-        playStartRef.current = now;
-      } else {
-        setProgressPct(Math.round((elapsed / CARD_MS) * 100));
+      const elapsed = accumulatedMsRef.current + (now - segmentStartRef.current);
+      if (elapsed >= CARD_DURATION_MS) {
+        accumulatedMsRef.current = 0;
+        if (activeBarFillRef.current) {
+          activeBarFillRef.current.style.transform = "scaleX(0)";
+        }
+        setSlide((prev) => ({
+          index: (prev.index + 1) % WRAPPED_CARD_IDS.length,
+          direction: 1,
+        }));
+        return;
+      }
+      if (activeBarFillRef.current) {
+        activeBarFillRef.current.style.transform = `scaleX(${Math.max(0, Math.min(1, elapsed / CARD_DURATION_MS))})`;
       }
       raf = requestAnimationFrame(tick);
     };
+
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [playing, reducedMotion, viewMode, activeIndex]);
+    return () => {
+      cancelAnimationFrame(raf);
+      accumulatedMsRef.current = Math.min(
+        CARD_DURATION_MS,
+        accumulatedMsRef.current + (performance.now() - segmentStartRef.current),
+      );
+    };
+  }, [playing, holding, reducedMotion, viewMode, activeIndex]);
 
   const stepCard = useCallback((delta: number) => {
     setPlaying(false);
-    setProgressPct(0);
-    setActiveIndex((prev) => (prev + delta + WRAPPED_CARD_IDS.length) % WRAPPED_CARD_IDS.length);
+    accumulatedMsRef.current = 0;
+    if (activeBarFillRef.current) {
+      activeBarFillRef.current.style.transform = "scaleX(0)";
+    }
+    setSlide((prev) => ({
+      index: (prev.index + delta + WRAPPED_CARD_IDS.length) % WRAPPED_CARD_IDS.length,
+      direction: delta >= 0 ? 1 : -1,
+    }));
   }, []);
 
-  const jumpCard = useCallback((index: number) => {
+  const jumpCard = useCallback((targetIndex: number) => {
     setPlaying(false);
-    setProgressPct(0);
-    setActiveIndex(index);
+    accumulatedMsRef.current = 0;
+    if (activeBarFillRef.current) {
+      activeBarFillRef.current.style.transform = "scaleX(0)";
+    }
+    setSlide((prev) => {
+      if (prev.index === targetIndex) return prev;
+      return {
+        index: targetIndex,
+        direction: targetIndex > prev.index ? 1 : -1,
+      };
+    });
+  }, []);
+
+  const handlePosterPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      if (reducedMotion || viewMode !== "player") return;
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+      const target = event.target as HTMLElement | null;
+      if (target?.closest(".wrapped-story-bars")) return;
+
+      suppressClickRef.current = false;
+      clearHoldTimer();
+      gestureRef.current = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startY: event.clientY,
+        startTime: performance.now(),
+        dragged: false,
+        held: false,
+      };
+
+      holdTimerRef.current = window.setTimeout(() => {
+        const gesture = gestureRef.current;
+        if (gesture && !gesture.dragged) {
+          gesture.held = true;
+          suppressClickRef.current = true;
+          setHolding(true);
+        }
+      }, 180);
+    },
+    [reducedMotion, viewMode, clearHoldTimer],
+  );
+
+  const handlePosterPointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLElement>) => {
+      const gesture = gestureRef.current;
+      if (!gesture || gesture.pointerId !== event.pointerId) return;
+      const dx = event.clientX - gesture.startX;
+      const dy = event.clientY - gesture.startY;
+      if (Math.hypot(dx, dy) > 8) {
+        clearHoldTimer();
+      }
+      if (!gesture.held && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        gesture.dragged = true;
+        suppressClickRef.current = true;
+        dragX.set(Math.max(-140, Math.min(140, dx * 0.65)));
+      }
+    },
+    [clearHoldTimer, dragX],
+  );
+
+  const finishGesture = useCallback(
+    (event: ReactPointerEvent<HTMLElement>, cancelled: boolean) => {
+      const gesture = gestureRef.current;
+      if (!gesture || gesture.pointerId !== event.pointerId) return;
+      clearHoldTimer();
+      gestureRef.current = null;
+
+      if (gesture.held) {
+        setHolding(false);
+        return;
+      }
+
+      if (gesture.dragged) {
+        const dx = event.clientX - gesture.startX;
+        const dt = Math.max(1, performance.now() - gesture.startTime);
+        const velocity = Math.abs(dx) / dt;
+        animate(dragX, 0, { duration: 0.24, ease: EDITORIAL_EASE });
+        if (!cancelled && (Math.abs(dx) > 56 || velocity > 0.35)) {
+          stepCard(dx < 0 ? 1 : -1);
+        }
+      }
+    },
+    [clearHoldTimer, dragX, stepCard],
+  );
+
+  const shouldSuppressClick = useCallback(() => {
+    if (suppressClickRef.current) {
+      suppressClickRef.current = false;
+      return true;
+    }
+    return false;
   }, []);
 
   useEffect(() => {
@@ -743,16 +1194,16 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
     if (!summary || exportProgress) return;
     const controller = new AbortController();
     abortRef.current = controller;
-    setExportProgress({ label: "Rendering 540×960 GIF (27s): card 1/9", pct: 2 });
+    setExportProgress({ label: "Preparing 50fps seamless-loop GIF palette…", pct: 2 });
     try {
       const blob = await exportWrappedGif(summary, theme, {
         signal: controller.signal,
         onProgress: (cardIdx, pct) =>
-          setExportProgress({ label: `Rendering 540×960 GIF: card ${cardIdx + 1}/9`, pct }),
+          setExportProgress({ label: `Rendering 540×960 50fps GIF: card ${cardIdx + 1}/9`, pct }),
       });
       const filename = `loter-wrapped-${year}.gif`;
       triggerDownload(blob, filename);
-      setStatusMessage(`Saved ${filename} (27s animated recap)`);
+      setStatusMessage(`Saved ${filename} (27s 50fps seamless-loop recap)`);
     } catch (err) {
       setStatusMessage((err as Error).name === "AbortError" ? "GIF export cancelled" : "Could not render GIF.");
     } finally {
@@ -765,14 +1216,28 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
     if (!summary || exportProgress) return;
     const controller = new AbortController();
     abortRef.current = controller;
+    videoEngineRef.current = "webcodecs";
     setReadyVideo(null);
-    setExportProgress({ label: "Recording 1080×1920 Video Reel (keep tab active): card 1/9", pct: 2 });
+    setExportProgress({ label: "Preparing 1080×1920 60fps MP4 encoder…", pct: 2 });
     try {
-      const { blob, extension, mimeType } = await exportWrappedVideo(summary, theme, {
+      const { blob, extension, mimeType, engine, fps } = await exportWrappedVideo(summary, theme, {
         signal: controller.signal,
+        onMode: (mode) => {
+          videoEngineRef.current = mode;
+          setExportProgress({
+            label:
+              mode === "webcodecs"
+                ? "Encoding 1080×1920 60fps MP4: card 1/9"
+                : "Recording 1080×1920 60fps Video Reel (keep tab active): card 1/9",
+            pct: 2,
+          });
+        },
         onProgress: (cardIdx, pct) =>
           setExportProgress({
-            label: `Recording 1080×1920 Video Reel (keep tab active): card ${cardIdx + 1}/9`,
+            label:
+              videoEngineRef.current === "webcodecs"
+                ? `Encoding 1080×1920 60fps MP4: card ${cardIdx + 1}/9`
+                : `Recording 1080×1920 60fps Video Reel (keep tab active): card ${cardIdx + 1}/9`,
             pct,
           }),
       });
@@ -794,10 +1259,11 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
         }
       }
       triggerDownload(blob, filename);
+      const label = engine === "webcodecs" ? `${fps}fps H.264 MP4` : `${fps}fps Story Reel`;
       setStatusMessage(
         canShareFile
           ? `Saved ${filename} (tap Share recorded video to post to IG/FB Stories)`
-          : `Saved ${filename} (27s 1080×1920 Story Reel)`,
+          : `Saved ${filename} (27s 1080×1920 ${label})`,
       );
     } catch (err) {
       setStatusMessage(
@@ -846,6 +1312,8 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
             className="wrapped-seg-pill"
             aria-pressed={viewMode === "grid"}
             onClick={() => {
+              clearHoldTimer();
+              setHolding(false);
               setPlaying(false);
               setViewMode("grid");
             }}
@@ -867,95 +1335,18 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
       {loading && !summary ? <LoadingFeedback label="Loading Wrapped edition" /> : null}
 
       {summary ? (
-        viewMode === "grid" ? (
-          <div className="wrapped-grid-wrap">
-            <div className="wrapped-ledger-panel wrapped-grid-toolbar">
-              <div className="wrapped-seg-row" aria-label="Edition year">
-                {years.map((yr) => (
-                  <button
-                    key={yr}
-                    type="button"
-                    className="wrapped-seg-pill"
-                    aria-pressed={year === yr}
-                    onClick={() => setYear(yr)}
-                  >
-                    {yr}
-                  </button>
-                ))}
-              </div>
-              <div className="wrapped-seg-row" aria-label="Poster theme">
-                {Object.values(WRAPPED_THEMES).map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className="wrapped-seg-pill"
-                    aria-pressed={theme === item.id}
-                    onClick={() => setTheme(item.id)}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="wrapped-contact-sheet">
-              {WRAPPED_CARD_IDS.map((cardId, idx) => (
-                <WrappedPoster
-                  key={cardId}
-                  summary={summary}
-                  cardId={cardId}
-                  themeId={theme}
-                  interactive={false}
-                  activeIndex={idx}
-                  progressPct={0}
-                  reducedMotion={reducedMotion}
-                />
-              ))}
-            </div>
-          </div>
-        ) : (
-          <div className="wrapped-folio-spread">
-            <div className="wrapped-player-col">
-              <WrappedPoster
-                summary={summary}
-                cardId={activeCardId}
-                themeId={theme}
-                interactive={true}
-                activeIndex={activeIndex}
-                progressPct={progressPct}
-                reducedMotion={reducedMotion}
-                onStep={stepCard}
-                onJump={jumpCard}
-              />
-              <div className="wrapped-player-controls">
-                <button type="button" className="wrapped-btn" onClick={() => stepCard(-1)}>
-                  <ChevronLeft size={16} strokeWidth={1.5} aria-hidden="true" /> Previous
-                </button>
-                <button
-                  type="button"
-                  className="wrapped-btn"
-                  disabled={reducedMotion}
-                  onClick={() => setPlaying((p) => !p)}
-                >
-                  {playing ? (
-                    <>
-                      <Pause size={16} strokeWidth={1.5} aria-hidden="true" /> Pause
-                    </>
-                  ) : (
-                    <>
-                      <Play size={16} strokeWidth={1.5} aria-hidden="true" /> Play
-                    </>
-                  )}
-                </button>
-                <button type="button" className="wrapped-btn" onClick={() => stepCard(1)}>
-                  Next <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />
-                </button>
-              </div>
-            </div>
-
-            <aside className="wrapped-ledger-panel">
-              <div className="wrapped-ledger-section">
-                <span className="wrapped-ledger-label">Edition year</span>
-                <div className="wrapped-seg-row">
+        <AnimatePresence mode="wait">
+          {viewMode === "grid" ? (
+            <motion.div
+              key="grid"
+              className="wrapped-grid-wrap"
+              initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reducedMotion ? undefined : { opacity: 0, y: -8 }}
+              transition={{ duration: reducedMotion ? 0 : 0.24, ease: EDITORIAL_EASE }}
+            >
+              <div className="wrapped-ledger-panel wrapped-grid-toolbar">
+                <div className="wrapped-seg-row" aria-label="Edition year">
                   {years.map((yr) => (
                     <button
                       key={yr}
@@ -968,31 +1359,7 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
                     </button>
                   ))}
                 </div>
-              </div>
-
-              <div className="wrapped-ledger-section">
-                <span className="wrapped-ledger-label">Project scope</span>
-                <label className="wrapped-check-row">
-                  <input
-                    type="checkbox"
-                    checked={includeUndated}
-                    onChange={(e) => setIncludeUndated(e.target.checked)}
-                  />
-                  Include undated published projects
-                </label>
-                <label className="wrapped-check-row">
-                  <input
-                    type="checkbox"
-                    checked={includeDrafts}
-                    onChange={(e) => setIncludeDrafts(e.target.checked)}
-                  />
-                  Include draft projects
-                </label>
-              </div>
-
-              <div className="wrapped-ledger-section">
-                <span className="wrapped-ledger-label">Poster theme</span>
-                <div className="wrapped-seg-row">
+                <div className="wrapped-seg-row" aria-label="Poster theme">
                   {Object.values(WRAPPED_THEMES).map((item) => (
                     <button
                       key={item.id}
@@ -1006,115 +1373,249 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
                   ))}
                 </div>
               </div>
-
-              <div className="wrapped-ledger-section">
-                <span className="wrapped-ledger-label">Chapters ({selectedZipCount} of 9 in ZIP)</span>
-                <div className="wrapped-deck-list">
-                  {WRAPPED_CARD_IDS.map((cardId, idx) => (
-                    <div
-                      key={cardId}
-                      className="wrapped-deck-item"
-                      data-active={activeIndex === idx}
-                      onClick={(e) => {
-                        if ((e.target as HTMLElement).tagName === "INPUT") return;
-                        jumpCard(idx);
-                      }}
-                    >
-                      <span className="wrapped-deck-left">
-                        <input
-                          type="checkbox"
-                          checked={included[idx]}
-                          onChange={(e) =>
-                            setIncluded((prev) => prev.map((v, i) => (i === idx ? e.target.checked : v)))
-                          }
-                          aria-label={`Include ${WRAPPED_CHAPTER_TITLES[cardId]} in ZIP`}
-                        />
-                        <span className="wrapped-deck-num">{String(idx + 1).padStart(2, "0")}</span>
-                        <span>{WRAPPED_CHAPTER_TITLES[cardId]}</span>
-                      </span>
-                    </div>
-                  ))}
+              <div className="wrapped-contact-sheet">
+                {WRAPPED_CARD_IDS.map((cardId, idx) => (
+                  <motion.div
+                    key={cardId}
+                    initial={reducedMotion ? false : { opacity: 0, y: 14 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{
+                      duration: reducedMotion ? 0 : 0.36,
+                      delay: reducedMotion ? 0 : idx * 0.035,
+                      ease: EDITORIAL_EASE,
+                    }}
+                  >
+                    <WrappedPoster
+                      summary={summary}
+                      cardId={cardId}
+                      themeId={theme}
+                      interactive={false}
+                      activeIndex={idx}
+                      reducedMotion={reducedMotion}
+                    />
+                  </motion.div>
+                ))}
+              </div>
+            </motion.div>
+          ) : (
+            <motion.div
+              key="player"
+              className="wrapped-folio-spread"
+              initial={reducedMotion ? false : { opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reducedMotion ? undefined : { opacity: 0, y: -8 }}
+              transition={{ duration: reducedMotion ? 0 : 0.24, ease: EDITORIAL_EASE }}
+            >
+              <div className="wrapped-player-col">
+                <WrappedPoster
+                  summary={summary}
+                  cardId={activeCardId}
+                  themeId={theme}
+                  interactive={true}
+                  activeIndex={activeIndex}
+                  direction={direction}
+                  reducedMotion={reducedMotion}
+                  holding={holding}
+                  dragX={dragX}
+                  activeBarFillRef={activeBarFillRef}
+                  onStep={stepCard}
+                  onJump={jumpCard}
+                  onPointerDown={handlePosterPointerDown}
+                  onPointerMove={handlePosterPointerMove}
+                  onPointerUp={(e) => finishGesture(e, false)}
+                  onPointerCancel={(e) => finishGesture(e, true)}
+                  shouldSuppressClick={shouldSuppressClick}
+                />
+                <div className="wrapped-player-controls">
+                  <button type="button" className="wrapped-btn" onClick={() => stepCard(-1)}>
+                    <ChevronLeft size={16} strokeWidth={1.5} aria-hidden="true" /> Previous
+                  </button>
+                  <button
+                    type="button"
+                    className="wrapped-btn"
+                    disabled={reducedMotion}
+                    onClick={() => setPlaying((p) => !p)}
+                  >
+                    {playing ? (
+                      <>
+                        <Pause size={16} strokeWidth={1.5} aria-hidden="true" /> Pause
+                      </>
+                    ) : (
+                      <>
+                        <Play size={16} strokeWidth={1.5} aria-hidden="true" /> Play
+                      </>
+                    )}
+                  </button>
+                  <button type="button" className="wrapped-btn" onClick={() => stepCard(1)}>
+                    Next <ChevronRight size={16} strokeWidth={1.5} aria-hidden="true" />
+                  </button>
                 </div>
               </div>
 
-              <div className="wrapped-ledger-section">
-                <span className="wrapped-ledger-label">Share and export</span>
-                <div className="wrapped-export-grid">
-                  <button
-                    type="button"
-                    className="wrapped-btn wrapped-btn-primary"
-                    disabled={Boolean(exportProgress)}
-                    onClick={() => void handleShareStory()}
-                  >
-                    <Share2 size={16} strokeWidth={1.5} aria-hidden="true" /> Share Story (PNG)
-                  </button>
-                  <button
-                    type="button"
-                    className="wrapped-btn"
-                    disabled={Boolean(exportProgress)}
-                    onClick={() => void handleSavePng()}
-                  >
-                    <Download size={16} strokeWidth={1.5} aria-hidden="true" /> Save PNG
-                  </button>
-                  <button
-                    type="button"
-                    className="wrapped-btn"
-                    disabled={Boolean(exportProgress) || selectedZipCount === 0}
-                    onClick={() => void handleExportZip()}
-                  >
-                    <Layers size={16} strokeWidth={1.5} aria-hidden="true" /> Export ZIP ({selectedZipCount})
-                  </button>
-                  <button
-                    type="button"
-                    className="wrapped-btn wrapped-btn-accent"
-                    disabled={Boolean(exportProgress)}
-                    onClick={() => void handleExportGif()}
-                  >
-                    <ImageIcon size={16} strokeWidth={1.5} aria-hidden="true" /> Save Full GIF (27s)
-                  </button>
-                  <button
-                    type="button"
-                    className="wrapped-btn"
-                    disabled={Boolean(exportProgress)}
-                    onClick={() => void handleExportVideo()}
-                  >
-                    <Film size={16} strokeWidth={1.5} aria-hidden="true" /> Save Video Reel (27s)
-                  </button>
-                  {readyVideo ? (
+              <aside className="wrapped-ledger-panel">
+                <div className="wrapped-ledger-section">
+                  <span className="wrapped-ledger-label">Edition year</span>
+                  <div className="wrapped-seg-row">
+                    {years.map((yr) => (
+                      <button
+                        key={yr}
+                        type="button"
+                        className="wrapped-seg-pill"
+                        aria-pressed={year === yr}
+                        onClick={() => setYear(yr)}
+                      >
+                        {yr}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="wrapped-ledger-section">
+                  <span className="wrapped-ledger-label">Project scope</span>
+                  <label className="wrapped-check-row">
+                    <input
+                      type="checkbox"
+                      checked={includeUndated}
+                      onChange={(e) => setIncludeUndated(e.target.checked)}
+                    />
+                    Include undated published projects
+                  </label>
+                  <label className="wrapped-check-row">
+                    <input
+                      type="checkbox"
+                      checked={includeDrafts}
+                      onChange={(e) => setIncludeDrafts(e.target.checked)}
+                    />
+                    Include draft projects
+                  </label>
+                </div>
+
+                <div className="wrapped-ledger-section">
+                  <span className="wrapped-ledger-label">Poster theme</span>
+                  <div className="wrapped-seg-row">
+                    {Object.values(WRAPPED_THEMES).map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        className="wrapped-seg-pill"
+                        aria-pressed={theme === item.id}
+                        onClick={() => setTheme(item.id)}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="wrapped-ledger-section">
+                  <span className="wrapped-ledger-label">Chapters ({selectedZipCount} of 9 in ZIP)</span>
+                  <div className="wrapped-deck-list">
+                    {WRAPPED_CARD_IDS.map((cardId, idx) => (
+                      <div
+                        key={cardId}
+                        className="wrapped-deck-item"
+                        data-active={activeIndex === idx}
+                        onClick={(e) => {
+                          if ((e.target as HTMLElement).tagName === "INPUT") return;
+                          jumpCard(idx);
+                        }}
+                      >
+                        <span className="wrapped-deck-left">
+                          <input
+                            type="checkbox"
+                            checked={included[idx]}
+                            onChange={(e) =>
+                              setIncluded((prev) => prev.map((v, i) => (i === idx ? e.target.checked : v)))
+                            }
+                            aria-label={`Include ${WRAPPED_CHAPTER_TITLES[cardId]} in ZIP`}
+                          />
+                          <span className="wrapped-deck-num">{String(idx + 1).padStart(2, "0")}</span>
+                          <span>{WRAPPED_CHAPTER_TITLES[cardId]}</span>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="wrapped-ledger-section">
+                  <span className="wrapped-ledger-label">Share and export</span>
+                  <div className="wrapped-export-grid">
                     <button
                       type="button"
                       className="wrapped-btn wrapped-btn-primary"
                       disabled={Boolean(exportProgress)}
-                      onClick={() => void handleShareReadyVideo()}
+                      onClick={() => void handleShareStory()}
                     >
-                      <Share2 size={16} strokeWidth={1.5} aria-hidden="true" /> Share recorded video
+                      <Share2 size={16} strokeWidth={1.5} aria-hidden="true" /> Share Story (PNG)
                     </button>
-                  ) : null}
-                </div>
-              </div>
-
-              <div className="wrapped-status-bar" role="status" aria-live="polite">
-                <div className="wrapped-status-top">
-                  <span>{exportProgress ? exportProgress.label : statusMessage}</span>
-                  {exportProgress && abortRef.current ? (
                     <button
                       type="button"
-                      className="wrapped-btn wrapped-btn-compact"
-                      onClick={() => abortRef.current?.abort()}
+                      className="wrapped-btn"
+                      disabled={Boolean(exportProgress)}
+                      onClick={() => void handleSavePng()}
                     >
-                      <X size={14} strokeWidth={1.5} aria-hidden="true" /> Cancel
+                      <Download size={16} strokeWidth={1.5} aria-hidden="true" /> Save PNG
                     </button>
+                    <button
+                      type="button"
+                      className="wrapped-btn"
+                      disabled={Boolean(exportProgress) || selectedZipCount === 0}
+                      onClick={() => void handleExportZip()}
+                    >
+                      <Layers size={16} strokeWidth={1.5} aria-hidden="true" /> Export ZIP ({selectedZipCount})
+                    </button>
+                    <button
+                      type="button"
+                      className="wrapped-btn wrapped-btn-accent"
+                      disabled={Boolean(exportProgress)}
+                      onClick={() => void handleExportGif()}
+                    >
+                      <ImageIcon size={16} strokeWidth={1.5} aria-hidden="true" /> Save Full GIF (50fps)
+                    </button>
+                    <button
+                      type="button"
+                      className="wrapped-btn"
+                      disabled={Boolean(exportProgress)}
+                      onClick={() => void handleExportVideo()}
+                    >
+                      <Film size={16} strokeWidth={1.5} aria-hidden="true" /> Save Video Reel (60fps)
+                    </button>
+                    {readyVideo ? (
+                      <button
+                        type="button"
+                        className="wrapped-btn wrapped-btn-primary"
+                        disabled={Boolean(exportProgress)}
+                        onClick={() => void handleShareReadyVideo()}
+                      >
+                        <Share2 size={16} strokeWidth={1.5} aria-hidden="true" /> Share recorded video
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div className="wrapped-status-bar" role="status" aria-live="polite">
+                  <div className="wrapped-status-top">
+                    <span>{exportProgress ? exportProgress.label : statusMessage}</span>
+                    {exportProgress && abortRef.current ? (
+                      <button
+                        type="button"
+                        className="wrapped-btn wrapped-btn-compact"
+                        onClick={() => abortRef.current?.abort()}
+                      >
+                        <X size={14} strokeWidth={1.5} aria-hidden="true" /> Cancel
+                      </button>
+                    ) : null}
+                  </div>
+                  {exportProgress ? (
+                    <div className="wrapped-progress-track">
+                      <div className="wrapped-progress-fill" style={{ width: `${exportProgress.pct}%` }} />
+                    </div>
                   ) : null}
                 </div>
-                {exportProgress ? (
-                  <div className="wrapped-progress-track">
-                    <div className="wrapped-progress-fill" style={{ width: `${exportProgress.pct}%` }} />
-                  </div>
-                ) : null}
-              </div>
-            </aside>
-          </div>
-        )
+              </aside>
+            </motion.div>
+          )}
+        </AnimatePresence>
       ) : null}
     </section>
   );

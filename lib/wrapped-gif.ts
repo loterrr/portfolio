@@ -1,7 +1,51 @@
 import { GIFEncoder, applyPalette, quantize } from "gifenc";
-import { ensureWrappedCanvasFonts, preloadWrappedImages, renderWrappedFrame } from "./wrapped-canvas.ts";
-import { CARD_DURATION_MS, TOTAL_DURATION_MS, getCardTimelineState } from "./wrapped-timeline.ts";
-import type { WrappedSummary, WrappedThemeId } from "./wrapped-types.ts";
+import {
+  ensureWrappedCanvasFonts,
+  preloadWrappedImages,
+  renderWrappedTimelineFrame,
+} from "./wrapped-canvas.ts";
+import { CARD_DURATION_MS, buildGifFrameSchedule } from "./wrapped-timeline.ts";
+import { WRAPPED_CARD_IDS, type WrappedSummary, type WrappedThemeId } from "./wrapped-types.ts";
+
+function yieldToMainThread(): Promise<void> {
+  if (typeof MessageChannel !== "undefined") {
+    return new Promise((resolve) => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = () => resolve();
+      channel.port2.postMessage(null);
+    });
+  }
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function buildSharedPalette(
+  summary: WrappedSummary,
+  themeId: WrappedThemeId,
+  images: Map<string, HTMLImageElement>,
+): number[][] {
+  const sampleW = 180;
+  const sampleH = 320;
+  const sampleCanvas = document.createElement("canvas");
+  sampleCanvas.width = sampleW;
+  sampleCanvas.height = sampleH;
+  const sampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
+  if (!sampleCtx) throw new Error("Unable to create 2D palette sampling context.");
+
+  const cardCount = WRAPPED_CARD_IDS.length;
+  const stride = sampleW * sampleH * 4;
+  const combined = new Uint8Array(cardCount * stride);
+
+  for (let cardIndex = 0; cardIndex < cardCount; cardIndex++) {
+    const settledElapsedMs = cardIndex * CARD_DURATION_MS + (CARD_DURATION_MS - 1);
+    renderWrappedTimelineFrame(sampleCtx, summary, themeId, settledElapsedMs, sampleW, sampleH, images, {
+      loopSeam: false,
+    });
+    const { data } = sampleCtx.getImageData(0, 0, sampleW, sampleH);
+    combined.set(data, cardIndex * stride);
+  }
+
+  return quantize(combined, 256);
+}
 
 export async function exportWrappedGif(
   summary: WrappedSummary,
@@ -20,39 +64,46 @@ export async function exportWrappedGif(
 
   const width = 540;
   const height = 960;
-  const fps = 12;
-  const frameDelayMs = Math.round(1000 / fps);
-  const totalFrames = Math.round((TOTAL_DURATION_MS / 1000) * fps);
-
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) throw new Error("Unable to create 2D canvas context.");
 
+  if (options.signal?.aborted) {
+    throw new DOMException("Export cancelled", "AbortError");
+  }
+
+  // One shared 256-color Global Color Table across all 9 cards eliminates color shimmer
+  const sharedPalette = buildSharedPalette(summary, themeId, images);
+  const schedule = buildGifFrameSchedule();
+  const totalFrames = schedule.length;
   const gif = GIFEncoder();
 
-  for (let frame = 0; frame < totalFrames; frame++) {
+  for (let i = 0; i < totalFrames; i++) {
     if (options.signal?.aborted) {
       throw new DOMException("Export cancelled", "AbortError");
     }
-    const elapsedMs = (frame / fps) * 1000;
-    const timeline = getCardTimelineState(elapsedMs);
-    renderWrappedFrame(ctx, summary, themeId, timeline.cardIndex, timeline.localTimeMs, width, height, images);
 
-    const { data } = ctx.getImageData(0, 0, width, height);
-    const palette = quantize(data, 256);
-    const index = applyPalette(data, palette);
-    gif.writeFrame(index, width, height, {
-      palette,
-      delay: frameDelayMs,
-      repeat: frame === 0 ? 0 : undefined,
+    const frameSpec = schedule[i];
+    renderWrappedTimelineFrame(ctx, summary, themeId, frameSpec.elapsedMs, width, height, images, {
+      loopSeam: true,
     });
 
-    if (frame % 6 === 0 || frame === totalFrames - 1) {
-      const pct = Math.min(100, Math.round(((frame + 1) / totalFrames) * 100));
-      options.onProgress?.(Math.min(8, Math.floor(elapsedMs / CARD_DURATION_MS)), pct);
-      await new Promise((resolve) => window.setTimeout(resolve, 0));
+    const { data } = ctx.getImageData(0, 0, width, height);
+    const index = applyPalette(data, sharedPalette);
+
+    // Frame 0 writes the Global Color Table + NETSCAPE2.0 loop extension; subsequent frames reuse it
+    gif.writeFrame(index, width, height, {
+      palette: i === 0 ? sharedPalette : undefined,
+      delay: frameSpec.delayMs,
+      repeat: i === 0 ? 0 : undefined,
+    });
+
+    if (i % 4 === 0 || i === totalFrames - 1) {
+      const pct = Math.min(100, Math.round(((i + 1) / totalFrames) * 100));
+      options.onProgress?.(frameSpec.cardIndex, pct);
+      await yieldToMainThread();
     }
   }
 
