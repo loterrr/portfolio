@@ -1,8 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import type { AnalyticsSummary, CommentPage, ProjectComment, ProjectInteraction } from "../interaction-types.ts";
+import type { WrappedDbYearStats } from "../wrapped-types.ts";
 import { ApiError } from "./api-error.ts";
 import type { VisitLocation } from "./geo.ts";
+
+export function truncateQuote(text: string, max = 160): string {
+  const clean = text.trim().replace(/\s+/g, " ");
+  if (clean.length <= max) return clean;
+  return `${clean.slice(0, max - 1).trimEnd()}…`;
+}
 
 type CatalogProject = { id: string; slug: string; title: string; status: "published" | "draft" };
 
@@ -254,6 +261,75 @@ export function openDatabase(path: string, catalog: CatalogProject[]) {
           approvedComments: Number(row.approvedComments),
           pendingComments: Number(row.pendingComments),
         })),
+      };
+    },
+    getWrappedAnalytics(year: number): WrappedDbYearStats {
+      const startMs = Date.UTC(year, 0, 1);
+      const endMs = Date.UTC(year + 1, 0, 1);
+      const startIso = new Date(startMs).toISOString();
+      const endIso = new Date(endMs).toISOString();
+
+      const totals = db.prepare(`SELECT
+        COUNT(*) AS totalVisits,
+        COUNT(DISTINCT visitor_id) AS uniqueVisitors
+        FROM visits WHERE visited_at >= ? AND visited_at < ?`).get(startMs, endMs);
+
+      const locationRows = db.prepare(`SELECT
+        city, province, country,
+        COUNT(*) AS visits,
+        COUNT(DISTINCT visitor_id) AS uniqueVisitors
+        FROM visits
+        WHERE visited_at >= ? AND visited_at < ?
+        GROUP BY country, province, city
+        ORDER BY visits DESC, city ASC
+        LIMIT 6`).all(startMs, endMs);
+
+      const likeRows = db.prepare(`SELECT
+        project_id AS projectId,
+        COUNT(*) AS likes
+        FROM likes
+        WHERE created_at >= ? AND created_at < ?
+        GROUP BY project_id
+        ORDER BY likes DESC, project_id ASC`).all(startMs, endMs);
+
+      const commentCountRow = db.prepare(`SELECT COUNT(*) AS approvedComments
+        FROM comments
+        WHERE status = 'approved' AND created_at >= ? AND created_at < ?`).get(startIso, endIso);
+
+      const quoteRow = db.prepare(`SELECT c.name AS name, c.body AS body, c.created_at AS createdAt, p.title AS projectTitle
+        FROM comments c
+        JOIN projects p ON p.id = c.project_id
+        WHERE c.status = 'approved' AND c.created_at >= ? AND c.created_at < ?
+        ORDER BY c.id DESC
+        LIMIT 1`).get(startIso, endIso);
+
+      const topProjects = likeRows.map((row) => ({
+        projectId: String(row.projectId),
+        likes: Number(row.likes),
+      }));
+
+      return {
+        year,
+        totalVisits: Number(totals?.totalVisits ?? 0),
+        uniqueVisitors: Number(totals?.uniqueVisitors ?? 0),
+        topLocations: locationRows.map((row) => ({
+          city: String(row.city),
+          province: String(row.province),
+          country: String(row.country),
+          visits: Number(row.visits),
+          uniqueVisitors: Number(row.uniqueVisitors),
+        })),
+        totalLikes: topProjects.reduce((sum, item) => sum + item.likes, 0),
+        approvedComments: Number(commentCountRow?.approvedComments ?? 0),
+        topProjects,
+        featuredQuote: quoteRow
+          ? {
+              name: String(quoteRow.name),
+              body: truncateQuote(String(quoteRow.body)),
+              projectTitle: String(quoteRow.projectTitle),
+              createdAt: String(quoteRow.createdAt),
+            }
+          : null,
       };
     },
   };

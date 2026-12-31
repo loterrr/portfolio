@@ -6,6 +6,7 @@ import { ArrowLeft, ArrowRight, Check, LogOut, RefreshCw, Trash2 } from "lucide-
 import type { AnalyticsSummary, CommentPage, ProjectComment } from "@/lib/interaction-types";
 import { projects } from "@/lib/portfolio";
 import LoadingFeedback from "../loading-feedback";
+import WrappedStudio from "./wrapped-studio";
 
 const numberFormat = new Intl.NumberFormat();
 
@@ -22,7 +23,7 @@ export default function ModerationPanel({
   const [authError, setAuthError] = useState("");
 
   const [comments, setComments] = useState<ProjectComment[]>([]);
-  const [status, setStatus] = useState<"pending" | "approved" | "analytics">("pending");
+  const [status, setStatus] = useState<"pending" | "approved" | "analytics" | "wrapped">("pending");
   const [cursor, setCursor] = useState<string | null>(null);
   const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(null);
   const [loading, setLoading] = useState(initialAuthenticated);
@@ -79,8 +80,8 @@ export default function ModerationPanel({
   );
 
   useEffect(() => {
-    if (authenticated) void refresh();
-  }, [authenticated, refresh]);
+    if (authenticated && status !== "wrapped") void refresh();
+  }, [authenticated, status, refresh]);
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -182,7 +183,7 @@ export default function ModerationPanel({
   }
 
   return (
-    <main className="admin-page">
+    <main className={`admin-page ${status === "wrapped" ? "admin-page-wide" : ""}`}>
       <header>
         <Link className="back-link" href="/">
           <ArrowLeft size={18} /> Back to portfolio
@@ -204,6 +205,7 @@ export default function ModerationPanel({
             ["pending", "Waiting for review"],
             ["approved", "Approved"],
             ["analytics", "Analytics"],
+            ["wrapped", "Wrapped"],
           ] as const
         ).map(([item, label]) => (
           <button
@@ -233,7 +235,16 @@ export default function ModerationPanel({
           </button>
         </p>
       )}
-      {status === "analytics" ? (
+      {status === "wrapped" ? (
+        <WrappedStudio
+          onUnauthorized={() => {
+            setAuthenticated(false);
+            setComments([]);
+            setCursor(null);
+            setConfirmDeleteId(null);
+          }}
+        />
+      ) : status === "analytics" ? (
         <>
           <div className="admin-analytics-bar">
             <p className="muted-empty">Estimated from edge geo headers (no IP addresses stored).</p>
