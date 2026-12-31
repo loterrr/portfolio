@@ -15,6 +15,10 @@ import {
   verifyAdminSessionToken,
 } from "./admin-auth.ts";
 import { extractVisitLocation, isLikelyBot, type VisitLocation } from "./geo.ts";
+import { projects as portfolioProjects } from "../portfolio.ts";
+import { getSiteUrl } from "../site-url.ts";
+import { buildWrappedSummary } from "../wrapped-data.ts";
+import type { WrappedDbYearStats, WrappedGithubYearStats } from "../wrapped-types.ts";
 import type { AnalyticsSummary, CommentPage, ProjectInteraction } from "../interaction-types.ts";
 
 export type InteractionDatabase = {
@@ -29,6 +33,7 @@ export type InteractionDatabase = {
   moderateComment: (id: string, status: "approved" | "deleted") => void | Promise<void>;
   recordVisit: (visitorId: string, location: VisitLocation, nowMs?: number) => void | Promise<void>;
   getAnalytics: (nowMs?: number) => AnalyticsSummary | Promise<AnalyticsSummary>;
+  getWrappedAnalytics?: (year: number) => WrappedDbYearStats | Promise<WrappedDbYearStats>;
 };
 
 const cookieName = "scrollfolio_visitor";
@@ -38,6 +43,7 @@ export function createInteractionApi(
   database: () => InteractionDatabase | Promise<InteractionDatabase>,
   _environment: string | undefined = process.env.NODE_ENV,
   getAdminConfig: () => AdminConfig | null = () => readAdminConfig(),
+  fetchGithubYearStats: (year: number) => Promise<WrappedGithubYearStats | null> = async () => null,
 ) {
   const loginLimiter = createLoginRateLimiter();
   function endpoint(handler: Handler): Handler {
@@ -218,6 +224,69 @@ export function createInteractionApi(
       requireAdmin(request);
       const db = await database();
       return json(await db.getAnalytics());
+    }),
+    requireAdminRequest(request: Request) {
+      requireAdmin(request);
+    },
+    async buildWrappedSummaryForRequest(request: Request) {
+      requireAdmin(request);
+      const params = new URL(request.url).searchParams;
+      const currentYear = new Date().getUTCFullYear();
+      const rawYear = params.get("year");
+      const year = rawYear === null ? currentYear : Number(rawYear);
+      if (!Number.isInteger(year) || year < 2020 || year > currentYear + 1) {
+        throw new ApiError(400, "Invalid wrapped year.");
+      }
+      const includeUndated = params.get("includeUndated") !== "false";
+      const includeDrafts = params.get("includeDrafts") === "true";
+      const db = await database();
+      if (!db.getWrappedAnalytics) {
+        throw new ApiError(503, "Wrapped analytics is unavailable.");
+      }
+      const [dbStats, github] = await Promise.all([
+        db.getWrappedAnalytics(year),
+        fetchGithubYearStats(year).catch(() => null),
+      ]);
+      return buildWrappedSummary({
+        year,
+        includeUndated,
+        includeDrafts,
+        catalog: portfolioProjects,
+        github,
+        db: dbStats,
+        siteUrl: getSiteUrl(),
+      });
+    },
+    getWrapped: endpoint(async (request) => {
+      requireAdmin(request);
+      const params = new URL(request.url).searchParams;
+      const currentYear = new Date().getUTCFullYear();
+      const rawYear = params.get("year");
+      const year = rawYear === null ? currentYear : Number(rawYear);
+      if (!Number.isInteger(year) || year < 2020 || year > currentYear + 1) {
+        throw new ApiError(400, "Invalid wrapped year.");
+      }
+      const includeUndated = params.get("includeUndated") !== "false";
+      const includeDrafts = params.get("includeDrafts") === "true";
+      const db = await database();
+      if (!db.getWrappedAnalytics) {
+        throw new ApiError(503, "Wrapped analytics is unavailable.");
+      }
+      const [dbStats, github] = await Promise.all([
+        db.getWrappedAnalytics(year),
+        fetchGithubYearStats(year).catch(() => null),
+      ]);
+      return json(
+        buildWrappedSummary({
+          year,
+          includeUndated,
+          includeDrafts,
+          catalog: portfolioProjects,
+          github,
+          db: dbStats,
+          siteUrl: getSiteUrl(),
+        }),
+      );
     }),
   };
 }

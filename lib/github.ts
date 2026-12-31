@@ -1,3 +1,5 @@
+import type { WrappedGithubYearStats } from "./wrapped-types.ts";
+
 export type GithubStats = {
   username: string;
   profileUrl: string;
@@ -155,5 +157,135 @@ export function toGithubStats(data: GithubGraphqlData, from: string, to: string)
       })),
     })),
     languages,
+  };
+}
+
+export type GithubYearGraphqlData = {
+  user: {
+    login: string;
+    contributionsCollection: {
+      totalCommitContributions: number;
+      totalPullRequestContributions: number;
+      totalIssueContributions: number;
+      totalRepositoryContributions: number;
+      restrictedContributionsCount: number;
+      contributionCalendar: {
+        weeks: Array<{ contributionDays: Array<{ date: string; contributionCount: number; weekday: number }> }>;
+      };
+      commitContributionsByRepository: Array<{
+        repository: {
+          name: string;
+          isPrivate: boolean;
+          primaryLanguage: { name: string; color: string | null } | null;
+        };
+        contributions: { totalCount: number };
+      }>;
+    };
+    repositories: {
+      totalCount: number;
+      nodes: Array<{
+        isFork: boolean;
+        languages: { edges: Array<{ size: number; node: { name: string; color: string | null } }> };
+      }>;
+    };
+  } | null;
+};
+
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+export function getGithubYearBounds(year: number, now = new Date()): { from: string; to: string } {
+  const from = new Date(Date.UTC(year, 0, 1, 0, 0, 0, 0));
+  const yearEnd = new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999));
+  const to = now.getTime() < yearEnd.getTime() && now.getUTCFullYear() === year ? now : yearEnd;
+  return { from: from.toISOString(), to: to.toISOString() };
+}
+
+function downsampleHeatmap(days: ReadonlyArray<{ count: number }>, max: number): Array<0 | 1 | 2 | 3 | 4> {
+  const cells = 112;
+  if (days.length === 0) return Array.from({ length: cells }, () => 0);
+  const out: Array<0 | 1 | 2 | 3 | 4> = [];
+  for (let i = 0; i < cells; i++) {
+    const start = Math.floor((i * days.length) / cells);
+    const end = Math.max(start + 1, Math.floor(((i + 1) * days.length) / cells));
+    let bucketPeak = 0;
+    for (let j = start; j < end && j < days.length; j++) {
+      bucketPeak = Math.max(bucketPeak, days[j].count);
+    }
+    out.push(contributionLevel(bucketPeak, max));
+  }
+  return out;
+}
+
+export function toGithubYearStats(data: GithubYearGraphqlData, year: number): WrappedGithubYearStats | null {
+  const user = data.user;
+  if (!user) return null;
+
+  const col = user.contributionsCollection;
+  const rawWeeks = col.contributionCalendar.weeks;
+  const flatDays = rawWeeks.flatMap((week) =>
+    week.contributionDays.map((day) => ({ date: day.date, count: day.contributionCount })),
+  );
+  const summary = summarizeContributions(
+    rawWeeks.map((week) => ({
+      days: week.contributionDays.map((day) => ({ date: day.date, count: day.contributionCount })),
+    })),
+  );
+  const max = flatDays.reduce((highest, day) => Math.max(highest, day.count), 0);
+
+  const monthTotals = new Array<number>(12).fill(0);
+  for (const day of flatDays) {
+    const monthIndex = Number(day.date.slice(5, 7)) - 1;
+    if (monthIndex >= 0 && monthIndex < 12) {
+      monthTotals[monthIndex] += Math.max(0, day.count);
+    }
+  }
+  let peakMonthIdx = 0;
+  for (let i = 1; i < 12; i++) {
+    if (monthTotals[i] > monthTotals[peakMonthIdx]) peakMonthIdx = i;
+  }
+
+  const topRepositories = col.commitContributionsByRepository
+    .filter((item) => !item.repository.isPrivate && item.contributions.totalCount > 0)
+    .sort((a, b) => b.contributions.totalCount - a.contributions.totalCount)
+    .slice(0, 5)
+    .map((item) => ({
+      name: item.repository.name,
+      language: item.repository.primaryLanguage?.name ?? "Code",
+      color: item.repository.primaryLanguage?.color ?? OTHER_COLOR,
+      commits: item.contributions.totalCount,
+    }));
+
+  const languages = aggregateLanguages(
+    user.repositories.nodes.map((repository) => ({
+      isFork: repository.isFork,
+      languages: repository.languages.edges.map((edge) => ({
+        name: edge.node.name,
+        color: edge.node.color,
+        size: edge.size,
+      })),
+    })),
+  );
+
+  return {
+    username: user.login,
+    year,
+    contributions: {
+      total: summary.total,
+      commits: col.totalCommitContributions,
+      pullRequests: col.totalPullRequestContributions,
+      issues: col.totalIssueContributions,
+      newRepositories: col.totalRepositoryContributions,
+      privateContributions: col.restrictedContributionsCount,
+      activeDays: summary.activeDays,
+      longestStreak: summary.longestStreak,
+      peakMonth: MONTH_NAMES[peakMonthIdx],
+    },
+    publicRepositories: user.repositories.totalCount,
+    topRepositories,
+    languages,
+    heatmap: downsampleHeatmap(flatDays, max),
   };
 }

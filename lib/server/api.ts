@@ -4,6 +4,7 @@ import { projects } from "../portfolio.ts";
 import { openDatabase } from "./database.ts";
 import { openSupabaseDatabase } from "./supabase-database.ts";
 import { createInteractionApi } from "./interaction-api.ts";
+import { getGithubYearStats } from "./github.ts";
 
 let database: Promise<Awaited<ReturnType<typeof openSupabaseDatabase>> | ReturnType<typeof openDatabase>> | undefined;
 
@@ -21,4 +22,4 @@ function getDatabase() {
   return database;
 }
 
-export const interactionApi = createInteractionApi(getDatabase);
+export const interactionApi = createInteractionApi(getDatabase, process.env.NODE_ENV, undefined, getGithubYearStats);
