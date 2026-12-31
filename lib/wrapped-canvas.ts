@@ -423,7 +423,7 @@ function drawCardBody(
     drawRegistrationMark(100, 1460);
 
     // 3. Edition masthead pill
-    const pillText = "ANNUAL EDITION · 09 CHAPTERS";
+    const pillText = "FULL RECAP · 09 CHAPTERS";
     ctx.save();
     ctx.font = '400 24px "JetBrains Mono", monospace';
     const pillTextW = ctx.measureText(pillText).width;
@@ -583,7 +583,7 @@ function drawCardBody(
     coverStats.forEach(([label, targetValue], idx) => {
       const colX = PAD_X + idx * colW;
       const textX = idx === 0 ? colX : colX + 28;
-      const rowP = windowProgress(t, 240 + idx * 80, 400, easeOutCubic);
+      const rowP = windowProgress(t, 140 + idx * 80, 420, easeOutCubic);
       const countP = windowProgress(t, 140 + idx * 80, 700, easeOutQuart);
       const animatedVal = numberFormat.format(Math.round(targetValue * countP));
 
@@ -598,8 +598,10 @@ function drawCardBody(
         ctx.restore();
       }
 
+      if (rowP <= 0.01) return;
+
       ctx.save();
-      ctx.globalAlpha *= 0.85 + 0.15 * rowP;
+      ctx.globalAlpha *= rowP;
       ctx.translate(0, (1 - rowP) * 12);
       ctx.fillStyle = theme.ink;
       ctx.font = '400 68px "Bodoni Moda", Georgia, serif';

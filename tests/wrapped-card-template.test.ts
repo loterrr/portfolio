@@ -4,6 +4,7 @@ import { registerHooks } from "node:module";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { detectImageMimeType } from "../lib/server/image-mime.ts";
 import { WRAPPED_THEMES } from "../lib/wrapped-themes.ts";
 import type { WrappedSummary, WrappedThemeId } from "../lib/wrapped-types.ts";
 
@@ -114,16 +115,40 @@ function makeSummary(withGithub: boolean): WrappedSummary {
   };
 }
 
+test("detectImageMimeType sniffs magic bytes for misnamed JPEGs and standard formats", () => {
+  const realAvatar = readFileSync("public/media/luther-profile.png");
+  const realTara = readFileSync("public/media/projects/tara-ba/tara-hero.png");
+  assert.equal(detectImageMimeType(realAvatar, "public/media/luther-profile.png"), "image/jpeg");
+  assert.equal(detectImageMimeType(realTara, "public/media/projects/tara-ba/tara-hero.png"), "image/jpeg");
+
+  assert.equal(detectImageMimeType(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), "fake.png"), "image/jpeg");
+  assert.equal(
+    detectImageMimeType(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), "fake.jpg"),
+    "image/png",
+  );
+  assert.equal(
+    detectImageMimeType(new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]), "img.bin"),
+    "image/webp",
+  );
+  assert.equal(detectImageMimeType(new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]), "img.bin"), "image/gif");
+
+  assert.equal(detectImageMimeType(new Uint8Array([0x01, 0x02]), "photo.jpeg"), "image/jpeg");
+  assert.equal(detectImageMimeType(new Uint8Array([0x01, 0x02]), "anim.gif"), "image/gif");
+  assert.equal(detectImageMimeType(new Uint8Array([0x01, 0x02]), "pic.webp"), "image/webp");
+  assert.equal(detectImageMimeType(new Uint8Array([0x01, 0x02]), "unknown.bin"), "image/png");
+});
+
 test("renderWrappedCardElement renders redesigned cover across all 5 themes with GitHub data", () => {
   const summary = makeSummary(true);
   const themes = Object.keys(WRAPPED_THEMES) as WrappedThemeId[];
   for (const themeId of themes) {
     const tree = renderWrappedCardElement(summary, "cover", themeId, {
-      avatarDataUri: "data:image/png;base64,AAAA",
+      avatarDataUri: "data:image/jpeg;base64,AAAA",
       projectImages: {},
     });
     const text = collectText(tree).join(" ");
-    assert.match(text, /ANNUAL EDITION · 09 CHAPTERS/);
+    assert.match(text, /FULL RECAP · 09 CHAPTERS/);
+    assert.doesNotMatch(text, /ANNUAL EDITION · 09 CHAPTERS/);
     assert.match(text, /2026/);
     assert.match(text, /Portfolio Wrapped/);
     assert.match(text, /Luther John Allen Concepcion/);

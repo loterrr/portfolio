@@ -3,6 +3,7 @@ import { join, resolve, sep } from "node:path";
 import { ImageResponse } from "next/og";
 import { ApiError } from "@/lib/server/api-error";
 import { interactionApi } from "@/lib/server/api";
+import { detectImageMimeType } from "@/lib/server/image-mime";
 import { renderWrappedCardElement } from "@/lib/server/wrapped-card-template";
 import { DEFAULT_WRAPPED_THEME, isWrappedCardId, isWrappedThemeId } from "@/lib/wrapped-themes";
 
@@ -29,10 +30,10 @@ async function readLocalImageDataUri(publicPath: string | null): Promise<string 
   if (!publicPath || !publicPath.startsWith("/media/")) return null;
   const resolved = resolve(mediaRoot, publicPath.slice("/media/".length));
   if (!resolved.startsWith(mediaRoot + sep)) return null;
-  const ext = resolved.toLowerCase().endsWith(".jpg") || resolved.toLowerCase().endsWith(".jpeg") ? "jpeg" : "png";
   try {
-    const base64 = await readFile(resolved, "base64");
-    return `data:image/${ext};base64,${base64}`;
+    const bytes = await readFile(resolved);
+    const mime = detectImageMimeType(bytes, resolved);
+    return `data:${mime};base64,${bytes.toString("base64")}`;
   } catch {
     return null;
   }

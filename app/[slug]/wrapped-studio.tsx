@@ -144,6 +144,7 @@ function WrappedPoster({
   onPointerMove,
   onPointerUp,
   onPointerCancel,
+  onLostPointerCapture,
   shouldSuppressClick,
 }: {
   summary: WrappedSummary;
@@ -162,6 +163,7 @@ function WrappedPoster({
   onPointerMove?: (event: ReactPointerEvent<HTMLElement>) => void;
   onPointerUp?: (event: ReactPointerEvent<HTMLElement>) => void;
   onPointerCancel?: (event: ReactPointerEvent<HTMLElement>) => void;
+  onLostPointerCapture?: (event: ReactPointerEvent<HTMLElement>) => void;
   shouldSuppressClick?: () => boolean;
 }) {
   const cardIndex = WRAPPED_CARD_IDS.indexOf(cardId);
@@ -273,7 +275,7 @@ function WrappedPoster({
               <div className="wrapped-cover-masthead">
                 <div className="wrapped-edition-pill">
                   <span className="wrapped-edition-dot" aria-hidden="true" />
-                  <span>Annual edition · 09 chapters</span>
+                  <span>Full recap · 09 chapters</span>
                 </div>
                 <MaskedReveal active={motionActive} delay={0} duration={0.46} nonBlank={true}>
                   <div className="wrapped-hero-num wrapped-hero-year">{summary.year}</div>
@@ -813,6 +815,7 @@ function WrappedPoster({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerCancel}
+      onLostPointerCapture={onLostPointerCapture}
     >
       {interactive ? (
         <>
@@ -825,10 +828,7 @@ function WrappedPoster({
                 onClick={() => onJump?.(i)}
                 aria-label={`Jump to ${WRAPPED_CHAPTER_TITLES[id]}`}
               >
-                <span
-                  ref={i === activeIndex ? activeBarFillRef : undefined}
-                  style={i === activeIndex ? { transform: "scaleX(0)" } : undefined}
-                />
+                <span ref={i === activeIndex ? activeBarFillRef : undefined} />
               </button>
             ))}
           </div>
@@ -947,6 +947,8 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
   const abortRef = useRef<AbortController | null>(null);
   const requestSeqRef = useRef(0);
   const activeBarFillRef = useRef<HTMLSpanElement | null>(null);
+  const activeIndexRef = useRef(activeIndex);
+  activeIndexRef.current = activeIndex;
   const accumulatedMsRef = useRef(0);
   const segmentStartRef = useRef(0);
   const videoEngineRef = useRef<WrappedVideoEngine>("webcodecs");
@@ -954,6 +956,7 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
   const dragX = useMotionValue(0);
   const holdTimerRef = useRef<number | null>(null);
   const suppressClickRef = useRef(false);
+  const suppressClickTimerRef = useRef<number | null>(null);
   const gestureRef = useRef<{
     pointerId: number;
     startX: number;
@@ -1023,25 +1026,68 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
     }
   }, []);
 
+  const scheduleClearSuppressClick = useCallback(() => {
+    if (suppressClickTimerRef.current !== null) {
+      window.clearTimeout(suppressClickTimerRef.current);
+    }
+    suppressClickTimerRef.current = window.setTimeout(() => {
+      suppressClickTimerRef.current = null;
+      suppressClickRef.current = false;
+    }, 0);
+  }, []);
+
   useEffect(() => {
     return () => {
       clearHoldTimer();
+      if (suppressClickTimerRef.current !== null) {
+        window.clearTimeout(suppressClickTimerRef.current);
+        suppressClickTimerRef.current = null;
+      }
     };
   }, [clearHoldTimer]);
 
-  // Reset active bar progress on slide change
+  // Safety net: always release hold/drag if pointer releases outside poster or window blurs
+  useEffect(() => {
+    if (!holding) return;
+    const resetGesture = () => {
+      clearHoldTimer();
+      const wasActive = Boolean(gestureRef.current?.held || gestureRef.current?.dragged);
+      gestureRef.current = null;
+      setHolding(false);
+      animate(dragX, 0, { duration: 0.2, ease: EDITORIAL_EASE });
+      if (wasActive) scheduleClearSuppressClick();
+    };
+    window.addEventListener("pointerup", resetGesture);
+    window.addEventListener("pointercancel", resetGesture);
+    window.addEventListener("blur", resetGesture);
+    return () => {
+      window.removeEventListener("pointerup", resetGesture);
+      window.removeEventListener("pointercancel", resetGesture);
+      window.removeEventListener("blur", resetGesture);
+    };
+  }, [holding, clearHoldTimer, dragX, scheduleClearSuppressClick]);
+
+  // Reset active bar progress on slide change or layout toggle
   useEffect(() => {
     accumulatedMsRef.current = 0;
     if (activeBarFillRef.current) {
       activeBarFillRef.current.style.transform = "scaleX(0)";
     }
-  }, [activeIndex]);
+  }, [activeIndex, viewMode]);
 
   // Compositor-driven 60fps story progress bar (no React setState per frame)
   useEffect(() => {
     if (!playing || holding || reducedMotion || viewMode !== "player") return;
+    const effectIndex = activeIndex;
     let raf = 0;
     segmentStartRef.current = performance.now();
+
+    if (activeBarFillRef.current) {
+      activeBarFillRef.current.style.transform = `scaleX(${Math.max(
+        0,
+        Math.min(1, accumulatedMsRef.current / CARD_DURATION_MS),
+      )})`;
+    }
 
     const tick = (now: number) => {
       const elapsed = accumulatedMsRef.current + (now - segmentStartRef.current);
@@ -1065,10 +1111,14 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
     raf = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(raf);
-      accumulatedMsRef.current = Math.min(
-        CARD_DURATION_MS,
-        accumulatedMsRef.current + (performance.now() - segmentStartRef.current),
-      );
+      if (activeIndexRef.current === effectIndex && viewMode === "player") {
+        accumulatedMsRef.current = Math.min(
+          CARD_DURATION_MS,
+          accumulatedMsRef.current + (performance.now() - segmentStartRef.current),
+        );
+      } else {
+        accumulatedMsRef.current = 0;
+      }
     };
   }, [playing, holding, reducedMotion, viewMode, activeIndex]);
 
@@ -1106,6 +1156,10 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
       const target = event.target as HTMLElement | null;
       if (target?.closest(".wrapped-story-bars")) return;
 
+      if (suppressClickTimerRef.current !== null) {
+        window.clearTimeout(suppressClickTimerRef.current);
+        suppressClickTimerRef.current = null;
+      }
       suppressClickRef.current = false;
       clearHoldTimer();
       gestureRef.current = {
@@ -1139,8 +1193,15 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
         clearHoldTimer();
       }
       if (!gesture.held && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
-        gesture.dragged = true;
-        suppressClickRef.current = true;
+        if (!gesture.dragged) {
+          gesture.dragged = true;
+          suppressClickRef.current = true;
+          try {
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+          } catch {
+            // Ignore capture errors on synthetic or unsupported pointers
+          }
+        }
         dragX.set(Math.max(-140, Math.min(140, dx * 0.65)));
       }
     },
@@ -1155,11 +1216,13 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
       gestureRef.current = null;
 
       if (gesture.held) {
+        scheduleClearSuppressClick();
         setHolding(false);
         return;
       }
 
       if (gesture.dragged) {
+        scheduleClearSuppressClick();
         const dx = event.clientX - gesture.startX;
         const dt = Math.max(1, performance.now() - gesture.startTime);
         const velocity = Math.abs(dx) / dt;
@@ -1169,12 +1232,16 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
         }
       }
     },
-    [clearHoldTimer, dragX, stepCard],
+    [clearHoldTimer, dragX, stepCard, scheduleClearSuppressClick],
   );
 
   const shouldSuppressClick = useCallback(() => {
     if (suppressClickRef.current) {
       suppressClickRef.current = false;
+      if (suppressClickTimerRef.current !== null) {
+        window.clearTimeout(suppressClickTimerRef.current);
+        suppressClickTimerRef.current = null;
+      }
       return true;
     }
     return false;
@@ -1542,6 +1609,7 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
                   onPointerMove={handlePosterPointerMove}
                   onPointerUp={(e) => finishGesture(e, false)}
                   onPointerCancel={(e) => finishGesture(e, true)}
+                  onLostPointerCapture={(e) => finishGesture(e, true)}
                   shouldSuppressClick={shouldSuppressClick}
                 />
                 <div className="wrapped-player-controls">

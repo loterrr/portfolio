@@ -61,7 +61,6 @@ export function renderWrappedCardElement(
           <div
             style={{
               position: "relative",
-              zIndex: 1,
               display: "flex",
               flexDirection: "column",
               justifyContent: "space-between",
@@ -95,7 +94,7 @@ export function renderWrappedCardElement(
                       backgroundColor: theme.accent,
                     }}
                   />
-                  <span>ANNUAL EDITION · 09 CHAPTERS</span>
+                  <span>FULL RECAP · 09 CHAPTERS</span>
                 </div>
               </div>
 
@@ -643,17 +642,18 @@ export function renderWrappedCardElement(
         <div
           style={{
             position: "absolute",
-            top: 0,
+            top: 122,
             left: 0,
             right: 0,
-            bottom: 0,
+            bottom: 126,
+            overflow: "hidden",
             display: "flex",
           }}
         >
           <div
             style={{
               position: "absolute",
-              top: -140,
+              top: -262,
               left: 220,
               width: 1240,
               height: 1240,
@@ -664,7 +664,7 @@ export function renderWrappedCardElement(
           <div
             style={{
               position: "absolute",
-              top: 940,
+              top: 818,
               left: -320,
               width: 1040,
               height: 1040,
@@ -674,8 +674,8 @@ export function renderWrappedCardElement(
           />
           <svg
             width={1080}
-            height={1920}
-            viewBox="0 0 1080 1920"
+            height={1672}
+            viewBox="0 122 1080 1672"
             style={{ position: "absolute", top: 0, left: 0 }}
           >
             <circle cx={820} cy={480} r={390} fill="none" stroke={theme.line} strokeWidth={2} />
@@ -701,7 +701,6 @@ export function renderWrappedCardElement(
       <div
         style={{
           position: "relative",
-          zIndex: 1,
           display: "flex",
           justifyContent: "space-between",
           alignItems: "baseline",
@@ -720,7 +719,6 @@ export function renderWrappedCardElement(
       <div
         style={{
           position: "relative",
-          zIndex: 1,
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
