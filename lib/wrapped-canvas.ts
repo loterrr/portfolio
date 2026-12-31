@@ -356,56 +356,258 @@ function drawCardBody(
   ctx.textBaseline = "alphabetic";
 
   if (cardId === "cover") {
-    // Non-blank Frame 0: avatar and year start visible immediately and settle gently
-    const avatarSettle = windowProgress(t, 0, 420, easeOutCubic);
-    const yearSettle = windowProgress(t, 0, 440, easeOutQuart);
-    const ruleP = windowProgress(t, 120, 440, easeOutQuart);
-    const nameP = windowProgress(t, 180, 460, easeOutQuart);
-    const thesisP = windowProgress(t, 300, 460, easeOutCubic);
+    // Non-blank Frame 0: backdrop, pill, monumental year, and creator card stay legible at t=0
+    const motifSettle = windowProgress(t, 0, 900, easeOutCubic);
+    const yearSettle = windowProgress(t, 0, 460, easeOutQuart);
+    const subtitleRuleP = windowProgress(t, 140, 480, easeOutQuart);
+    const cardSettle = windowProgress(t, 60, 460, easeOutCubic);
+    const avatarSettle = windowProgress(t, 40, 500, easeOutCubic);
+    const ledgerRuleP = windowProgress(t, 220, 460, easeOutQuart);
 
-    const avatar = images.get(summary.profile.avatarUrl);
-    if (avatar) {
-      drawAnimatedCoverImage(
-        ctx,
-        avatar,
-        PAD_X,
-        220,
-        168,
-        168,
-        84,
-        theme.line,
-        0.94 + 0.06 * avatarSettle,
-        1.025,
-      );
-    }
+    // 1. Soft dual radial accent glows
+    const drawAura = (cx: number, cy: number, radius: number) => {
+      ctx.save();
+      const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+      grad.addColorStop(0, theme.accentSoft);
+      grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, HEADER_RULE_Y + 2, REF_W, FOOTER_RULE_Y - HEADER_RULE_Y - 4);
+      ctx.restore();
+    };
+    drawAura(840, 480, 620);
+    drawAura(200, 1460, 520);
+
+    // 2. Concentric orbital rings & print registration crosshairs
+    ctx.save();
+    ctx.globalAlpha *= 0.72 + 0.28 * motifSettle;
+    ctx.translate(820, 480);
+    const ringScale = 0.95 + 0.05 * motifSettle;
+    ctx.scale(ringScale, ringScale);
+    ctx.rotate(((1 - motifSettle) * 10 * Math.PI) / 180);
+
+    ctx.strokeStyle = theme.line;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 390, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(0, 0, 530, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.save();
+    ctx.strokeStyle = theme.accent;
+    ctx.globalAlpha *= 0.42;
+    ctx.setLineDash([12, 18]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 285, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+    ctx.restore();
+
+    const drawRegistrationMark = (x: number, y: number, arm = 24) => {
+      ctx.save();
+      ctx.strokeStyle = theme.muted;
+      ctx.globalAlpha *= 0.45;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x - arm, y);
+      ctx.lineTo(x + arm, y);
+      ctx.moveTo(x, y - arm);
+      ctx.lineTo(x, y + arm);
+      ctx.stroke();
+      ctx.restore();
+    };
+    drawRegistrationMark(980, 210);
+    drawRegistrationMark(100, 1460);
+
+    // 3. Edition masthead pill
+    const pillText = "ANNUAL EDITION · 09 CHAPTERS";
+    ctx.save();
+    ctx.font = '400 24px "JetBrains Mono", monospace';
+    const pillTextW = ctx.measureText(pillText).width;
+    const pillW = pillTextW + 78;
+    const pillH = 56;
+    const pillX = PAD_X;
+    const pillY = 200;
+
+    ctx.fillStyle = theme.accentSoft;
+    ctx.beginPath();
+    ctx.roundRect(pillX, pillY, pillW, pillH, 28);
+    ctx.fill();
+
+    ctx.strokeStyle = theme.border;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(pillX, pillY, pillW, pillH, 28);
+    ctx.stroke();
+
+    ctx.fillStyle = theme.accent;
+    ctx.beginPath();
+    ctx.arc(pillX + 28, pillY + pillH / 2, 7, 0, Math.PI * 2);
+    ctx.fill();
 
     ctx.fillStyle = theme.ink;
-    ctx.font = '400 220px "Bodoni Moda", Georgia, serif';
-    drawMaskedTextLine(ctx, String(summary.year), PAD_X, 620, 220, yearSettle, {
+    ctx.textBaseline = "middle";
+    ctx.fillText(pillText, pillX + 50, pillY + pillH / 2 + 1);
+    ctx.restore();
+
+    // 4. Monumental year & subtitle row
+    ctx.textBaseline = "alphabetic";
+    ctx.fillStyle = theme.ink;
+    ctx.font = '400 286px "Bodoni Moda", Georgia, serif';
+    drawMaskedTextLine(ctx, String(summary.year), PAD_X, 545, 286, yearSettle, {
       minAlpha: 0.94,
       riseMultiplier: 0.06,
     });
 
-    drawAnimatedRule(ctx, PAD_X, 1300, CONTENT_W, theme.line, ruleP);
-
+    const subLabel = "Portfolio Wrapped";
+    const stampLabel = "YEAR IN REVIEW";
+    ctx.font = '400 48px "Bodoni Moda", Georgia, serif';
+    const subW = ctx.measureText(subLabel).width;
     ctx.fillStyle = theme.ink;
-    ctx.font = '400 72px "Bodoni Moda", Georgia, serif';
-    const nameLines = wrapTextLines(ctx, summary.profile.name, CONTENT_W, 2);
-    nameLines.forEach((line, i) => {
-      const lp = windowProgress(t, 180 + i * 70, 440, easeOutQuart);
-      drawMaskedTextLine(ctx, line, PAD_X, 1420 + i * 82, 72, lp);
+    drawMaskedTextLine(ctx, subLabel, PAD_X, 635, 48, windowProgress(t, 80, 440, easeOutQuart), {
+      minAlpha: 0.92,
+      riseMultiplier: 0.14,
+      clipWidth: subW + 24,
     });
 
-    const thesis = gh
-      ? `${summary.projects.length} builds shipped, ${numberFormat.format(gh.contributions.total)} contributions, and ${numberFormat.format(db.totalVisits)} portfolio visits`
-      : `${summary.projects.length} builds shipped and ${numberFormat.format(db.totalVisits)} portfolio visits`;
-    ctx.fillStyle = theme.secondary;
-    ctx.font = '400 34px "Jost", sans-serif';
-    wrapTextLines(ctx, thesis, CONTENT_W, 3).forEach((line, i) => {
-      const lp = windowProgress(t, 300 + i * 65, 420, easeOutCubic);
+    ctx.font = '400 22px "JetBrains Mono", monospace';
+    const stampW = ctx.measureText(stampLabel).width;
+    ctx.save();
+    ctx.globalAlpha *= 0.85 + 0.15 * subtitleRuleP;
+    ctx.fillStyle = theme.muted;
+    ctx.fillText(stampLabel, REF_W - PAD_X - stampW, 628);
+    ctx.restore();
+
+    const midRuleStartX = PAD_X + subW + 28;
+    const midRuleEndX = REF_W - PAD_X - stampW - 28;
+    if (midRuleEndX > midRuleStartX) {
       ctx.save();
-      ctx.globalAlpha *= lp * (0.2 + 0.8 * thesisP);
-      ctx.fillText(line, PAD_X, 1610 + i * 48 + (1 - lp) * 14);
+      ctx.globalAlpha *= 0.72;
+      drawAnimatedRule(ctx, midRuleStartX, 622, midRuleEndX - midRuleStartX, theme.accent, subtitleRuleP, 2);
+      ctx.restore();
+    }
+
+    // 5. Elevated creator card
+    const cardX = PAD_X;
+    const cardY = 875;
+    const cardW = CONTENT_W;
+    const cardH = 290;
+    const cardDy = (1 - cardSettle) * 18;
+
+    ctx.save();
+    ctx.globalAlpha *= 0.9 + 0.1 * cardSettle;
+    ctx.translate(0, cardDy);
+
+    ctx.fillStyle = theme.surface;
+    ctx.beginPath();
+    ctx.roundRect(cardX, cardY, cardW, cardH, 34);
+    ctx.fill();
+
+    ctx.strokeStyle = theme.border;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(cardX, cardY, cardW, cardH, 34);
+    ctx.stroke();
+
+    const avatar = images.get(summary.profile.avatarUrl);
+    const metaX = avatar ? cardX + 40 + 210 + 36 : cardX + 44;
+    const metaMaxW = REF_W - PAD_X - 36 - metaX;
+
+    if (avatar) {
+      drawAnimatedCoverImage(
+        ctx,
+        avatar,
+        cardX + 40,
+        cardY + 40,
+        210,
+        210,
+        34,
+        theme.accent,
+        0.94 + 0.06 * avatarSettle,
+        1.035,
+      );
+    }
+
+    ctx.fillStyle = theme.ink;
+    ctx.font = '400 50px "Bodoni Moda", Georgia, serif';
+    const nameLines = wrapTextLines(ctx, summary.profile.name, metaMaxW, 2);
+    const nameStartY = nameLines.length > 1 ? cardY + 104 : cardY + 128;
+    nameLines.forEach((line, i) => {
+      const lp = windowProgress(t, 120 + i * 60, 440, easeOutQuart);
+      drawMaskedTextLine(ctx, line, metaX, nameStartY + i * 56, 50, lp, {
+        minAlpha: 0.92,
+        riseMultiplier: 0.18,
+        clipWidth: metaMaxW + 16,
+      });
+    });
+
+    const handleY = nameStartY + (nameLines.length - 1) * 56 + 48;
+    const handleP = windowProgress(t, 200, 400, easeOutCubic);
+    ctx.save();
+    ctx.globalAlpha *= 0.8 + 0.2 * handleP;
+    ctx.fillStyle = theme.accent;
+    ctx.font = '400 30px "JetBrains Mono", monospace';
+    ctx.fillText(summary.profile.handle, metaX, handleY + (1 - handleP) * 10);
+    ctx.restore();
+
+    const roleP = windowProgress(t, 260, 400, easeOutCubic);
+    ctx.save();
+    ctx.globalAlpha *= 0.75 + 0.25 * roleP;
+    ctx.fillStyle = theme.muted;
+    ctx.font = '400 30px "Jost", sans-serif';
+    wrapTextLines(ctx, summary.profile.role, metaMaxW, 1).forEach((line) => {
+      ctx.fillText(line, metaX, handleY + 46 + (1 - roleP) * 10);
+    });
+    ctx.restore();
+    ctx.restore();
+
+    // 6. Bottom 3-stat editorial ledger (settles cleanly at 140 + 160 + 700 = 1000ms)
+    drawAnimatedRule(ctx, PAD_X, 1495, CONTENT_W, theme.line, ledgerRuleP, 2);
+
+    const coverStats: Array<[string, number]> = gh
+      ? [
+          ["BUILDS", summary.projects.length],
+          ["CONTRIBUTIONS", gh.contributions.total],
+          ["VISITS", db.totalVisits],
+        ]
+      : [
+          ["BUILDS", summary.projects.length],
+          ["VISITS", db.totalVisits],
+          ["LIKES", db.totalLikes],
+        ];
+    const colW = CONTENT_W / 3;
+
+    coverStats.forEach(([label, targetValue], idx) => {
+      const colX = PAD_X + idx * colW;
+      const textX = idx === 0 ? colX : colX + 28;
+      const rowP = windowProgress(t, 240 + idx * 80, 400, easeOutCubic);
+      const countP = windowProgress(t, 140 + idx * 80, 700, easeOutQuart);
+      const animatedVal = numberFormat.format(Math.round(targetValue * countP));
+
+      if (idx > 0) {
+        ctx.save();
+        ctx.strokeStyle = theme.line;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(colX, 1538);
+        ctx.lineTo(colX, 1538 + 132 * ledgerRuleP);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.globalAlpha *= 0.85 + 0.15 * rowP;
+      ctx.translate(0, (1 - rowP) * 12);
+      ctx.fillStyle = theme.ink;
+      ctx.font = '400 68px "Bodoni Moda", Georgia, serif';
+      ctx.fillText(animatedVal, textX, 1612);
+
+      ctx.fillStyle = theme.muted;
+      ctx.font = '400 24px "JetBrains Mono", monospace';
+      ctx.fillText(label, textX, 1662);
       ctx.restore();
     });
   } else if (cardId === "code") {

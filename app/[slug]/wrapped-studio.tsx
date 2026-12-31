@@ -179,39 +179,157 @@ function WrappedPoster({
   const renderBody = () => {
     switch (cardId) {
       case "cover": {
-        const thesis = gh
-          ? `${summary.projects.length} builds shipped, ${numberFormat.format(gh.contributions.total)} contributions, and ${numberFormat.format(db.totalVisits)} portfolio visits`
-          : `${summary.projects.length} builds shipped and ${numberFormat.format(db.totalVisits)} portfolio visits`;
-        return (
-          <div className="wrapped-poster-stack">
-            <div className="wrapped-cover-top">
-              {summary.profile.avatarUrl ? (
-                <AnimatedPlate
-                  active={motionActive}
-                  delay={0}
-                  duration={0.44}
-                  nonBlank={true}
-                  className="wrapped-avatar-clip"
-                >
-                  <img
-                    className="wrapped-avatar"
-                    src={summary.profile.avatarUrl}
-                    alt={summary.profile.name}
-                  />
-                </AnimatedPlate>
-              ) : null}
-              <MaskedReveal active={motionActive} delay={0} duration={0.46} nonBlank={true}>
-                <div className="wrapped-hero-num wrapped-hero-year">{summary.year}</div>
+        const coverStats: Array<[string, number]> = gh
+          ? [
+              ["Builds", summary.projects.length],
+              ["Contributions", gh.contributions.total],
+              ["Visits", db.totalVisits],
+            ]
+          : [
+              ["Builds", summary.projects.length],
+              ["Visits", db.totalVisits],
+              ["Likes", db.totalLikes],
+            ];
+
+        const ringsContent = (
+          <>
+            <circle cx={260} cy={135} r={126} fill="none" stroke="var(--p-line)" strokeWidth={1} />
+            <circle cx={260} cy={135} r={170} fill="none" stroke="var(--p-line)" strokeWidth={1} />
+            <circle
+              cx={260}
+              cy={135}
+              r={92}
+              fill="none"
+              stroke="var(--p-accent)"
+              strokeWidth={1}
+              strokeDasharray="4 6"
+              strokeOpacity={0.42}
+            />
+            <line x1={298} y1={48} x2={314} y2={48} stroke="var(--p-muted)" strokeWidth={1} strokeOpacity={0.45} />
+            <line x1={306} y1={40} x2={306} y2={56} stroke="var(--p-muted)" strokeWidth={1} strokeOpacity={0.45} />
+            <line x1={26} y1={412} x2={42} y2={412} stroke="var(--p-muted)" strokeWidth={1} strokeOpacity={0.45} />
+            <line x1={34} y1={404} x2={34} y2={420} stroke="var(--p-muted)" strokeWidth={1} strokeOpacity={0.45} />
+          </>
+        );
+
+        const creatorCardInner = (
+          <>
+            {summary.profile.avatarUrl ? (
+              <AnimatedPlate
+                active={motionActive}
+                delay={0.04}
+                duration={0.5}
+                nonBlank={true}
+                className="wrapped-portrait-clip"
+              >
+                <img
+                  className="wrapped-avatar"
+                  src={summary.profile.avatarUrl}
+                  alt={summary.profile.name}
+                />
+              </AnimatedPlate>
+            ) : null}
+            <div className="wrapped-creator-meta">
+              <MaskedReveal active={motionActive} delay={0.14} duration={0.46} nonBlank={true}>
+                <h2 className="wrapped-creator-name">{summary.profile.name}</h2>
               </MaskedReveal>
-            </div>
-            <div className="wrapped-cover-copy">
-              <AnimatedRule active={motionActive} delay={0.12} duration={0.44} />
-              <MaskedReveal active={motionActive} delay={0.18} duration={0.46}>
-                <h2 className="wrapped-headline">{summary.profile.name}</h2>
-              </MaskedReveal>
-              <StaggerRow active={motionActive} delay={0.28} duration={0.42} offsetY={10}>
-                <p className="wrapped-lead">{thesis}</p>
+              <StaggerRow active={motionActive} delay={0.22} duration={0.4} offsetY={8}>
+                <div className="wrapped-creator-handle">{summary.profile.handle}</div>
               </StaggerRow>
+              <StaggerRow active={motionActive} delay={0.28} duration={0.4} offsetY={8}>
+                <div className="wrapped-creator-role">{summary.profile.role}</div>
+              </StaggerRow>
+            </div>
+          </>
+        );
+
+        return (
+          <div className="wrapped-cover-stage">
+            <div className="wrapped-cover-backdrop" aria-hidden="true">
+              <div className="wrapped-cover-aura" />
+              {motionActive ? (
+                <motion.svg
+                  className="wrapped-cover-rings"
+                  viewBox="0 0 340 532"
+                  preserveAspectRatio="xMidYMid slice"
+                  initial={{ scale: 0.95, rotate: 10, opacity: 0.72 }}
+                  animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                  transition={{ duration: 0.9, ease: EDITORIAL_EASE }}
+                >
+                  {ringsContent}
+                </motion.svg>
+              ) : (
+                <svg
+                  className="wrapped-cover-rings"
+                  viewBox="0 0 340 532"
+                  preserveAspectRatio="xMidYMid slice"
+                >
+                  {ringsContent}
+                </svg>
+              )}
+            </div>
+
+            <div className="wrapped-cover-content">
+              <div className="wrapped-cover-masthead">
+                <div className="wrapped-edition-pill">
+                  <span className="wrapped-edition-dot" aria-hidden="true" />
+                  <span>Annual edition · 09 chapters</span>
+                </div>
+                <MaskedReveal active={motionActive} delay={0} duration={0.46} nonBlank={true}>
+                  <div className="wrapped-hero-num wrapped-hero-year">{summary.year}</div>
+                </MaskedReveal>
+                <div className="wrapped-cover-subtitle-row">
+                  <span className="wrapped-cover-subtitle">Portfolio Wrapped</span>
+                  <div className="wrapped-cover-subtitle-rule">
+                    <AnimatedRule
+                      active={motionActive}
+                      delay={0.14}
+                      duration={0.48}
+                      className="is-accent"
+                    />
+                  </div>
+                  <span className="wrapped-cover-stamp">Year in review</span>
+                </div>
+              </div>
+
+              {motionActive ? (
+                <motion.div
+                  className="wrapped-creator-card"
+                  initial={{ opacity: 0.9, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.48, delay: 0.08, ease: EDITORIAL_EASE }}
+                >
+                  {creatorCardInner}
+                </motion.div>
+              ) : (
+                <div className="wrapped-creator-card">{creatorCardInner}</div>
+              )}
+
+              <div className="wrapped-cover-ledger">
+                <AnimatedRule active={motionActive} delay={0.22} duration={0.46} />
+                <div className="wrapped-cover-stats">
+                  {coverStats.map(([label, value], idx) => (
+                    <StaggerRow
+                      key={label}
+                      active={motionActive}
+                      delay={0.24 + idx * 0.08}
+                      duration={0.4}
+                      offsetY={10}
+                      className="wrapped-cover-stat"
+                    >
+                      <strong className="wrapped-cover-stat-val">
+                        <DelayedAnimatedNumber
+                          value={value}
+                          disabled={!motionActive}
+                          delayMs={140 + idx * 80}
+                          durationMs={700}
+                        />
+                      </strong>
+                      <span className="wrapped-cover-stat-label">{label}</span>
+                    </StaggerRow>
+                  ))}
+                </div>
+              </div>
             </div>
           </div>
         );

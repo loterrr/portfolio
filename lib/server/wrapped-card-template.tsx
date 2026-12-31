@@ -25,6 +25,8 @@ export function renderWrappedCardElement(
   const chapterTitle = WRAPPED_CHAPTER_TITLES[cardId];
 
   const baseFrameStyle = {
+    position: "relative" as const,
+    overflow: "hidden" as const,
     width: "100%",
     height: "100%",
     display: "flex",
@@ -43,37 +45,183 @@ export function renderWrappedCardElement(
 
     switch (cardId) {
       case "cover": {
-        const thesis = gh
-          ? `${summary.projects.length} builds shipped, ${numberFormat.format(gh.contributions.total)} contributions, and ${numberFormat.format(db.totalVisits)} portfolio visits`
-          : `${summary.projects.length} builds shipped and ${numberFormat.format(db.totalVisits)} portfolio visits`;
+        const coverStats: Array<[string, string]> = gh
+          ? [
+              ["Builds", numberFormat.format(summary.projects.length)],
+              ["Contributions", numberFormat.format(gh.contributions.total)],
+              ["Visits", numberFormat.format(db.totalVisits)],
+            ]
+          : [
+              ["Builds", numberFormat.format(summary.projects.length)],
+              ["Visits", numberFormat.format(db.totalVisits)],
+              ["Likes", numberFormat.format(db.totalLikes)],
+            ];
+
         return (
-          <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", flex: 1, padding: "48px 0" }}>
-            <div style={{ display: "flex", flexDirection: "column", gap: "40px" }}>
-              {assets.avatarDataUri ? (
-                <img
-                  src={assets.avatarDataUri}
-                  width={168}
-                  height={168}
-                  style={{ borderRadius: "999px", objectFit: "cover", border: `2px solid ${theme.line}` }}
-                />
-              ) : null}
+          <div
+            style={{
+              position: "relative",
+              zIndex: 1,
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+              flex: 1,
+              padding: "54px 0 46px",
+            }}
+          >
+            {/* Masthead */}
+            <div style={{ display: "flex", flexDirection: "column", gap: "26px" }}>
+              <div style={{ display: "flex" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "14px",
+                    padding: "12px 26px",
+                    borderRadius: "999px",
+                    backgroundColor: theme.accentSoft,
+                    border: `2px solid ${theme.border}`,
+                    fontFamily: "JetBrains Mono",
+                    fontSize: 24,
+                    letterSpacing: "0.08em",
+                    color: theme.ink,
+                  }}
+                >
+                  <div
+                    style={{
+                      width: 12,
+                      height: 12,
+                      borderRadius: "999px",
+                      backgroundColor: theme.accent,
+                    }}
+                  />
+                  <span>ANNUAL EDITION · 09 CHAPTERS</span>
+                </div>
+              </div>
+
               <div
                 style={{
                   fontFamily: "Bodoni Moda",
-                  fontSize: 220,
-                  lineHeight: 0.92,
-                  letterSpacing: "-0.03em",
+                  fontSize: 286,
+                  lineHeight: 0.88,
+                  letterSpacing: "-0.04em",
                   color: theme.ink,
                 }}
               >
                 {String(summary.year)}
               </div>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-              <div style={{ fontFamily: "Bodoni Moda", fontSize: 72, lineHeight: 1.06, color: theme.ink }}>
-                {summary.profile.name}
+
+              <div style={{ display: "flex", alignItems: "center", gap: "26px" }}>
+                <span style={{ fontFamily: "Bodoni Moda", fontSize: 48, color: theme.ink, lineHeight: 1.05 }}>
+                  Portfolio Wrapped
+                </span>
+                <div
+                  style={{
+                    flex: 1,
+                    height: 2,
+                    backgroundColor: theme.accent,
+                    opacity: 0.72,
+                  }}
+                />
+                <span
+                  style={{
+                    fontFamily: "JetBrains Mono",
+                    fontSize: 22,
+                    letterSpacing: "0.08em",
+                    color: theme.muted,
+                  }}
+                >
+                  YEAR IN REVIEW
+                </span>
               </div>
-              <div style={{ fontSize: 34, lineHeight: 1.4, color: theme.secondary }}>{thesis}</div>
+            </div>
+
+            {/* Elevated creator card */}
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "36px",
+                padding: "40px",
+                borderRadius: "34px",
+                backgroundColor: theme.surface,
+                border: `2px solid ${theme.border}`,
+              }}
+            >
+              {assets.avatarDataUri ? (
+                <img
+                  src={assets.avatarDataUri}
+                  width={210}
+                  height={210}
+                  style={{
+                    borderRadius: "34px",
+                    objectFit: "cover",
+                    border: `3px solid ${theme.accent}`,
+                    flexShrink: 0,
+                  }}
+                />
+              ) : null}
+              <div style={{ display: "flex", flexDirection: "column", gap: "12px", flex: 1 }}>
+                <div
+                  style={{
+                    fontFamily: "Bodoni Moda",
+                    fontSize: 50,
+                    lineHeight: 1.1,
+                    color: theme.ink,
+                  }}
+                >
+                  {summary.profile.name}
+                </div>
+                <div style={{ fontFamily: "JetBrains Mono", fontSize: 30, color: theme.accent }}>
+                  {summary.profile.handle}
+                </div>
+                <div style={{ fontSize: 30, color: theme.muted }}>{summary.profile.role}</div>
+              </div>
+            </div>
+
+            {/* 3-stat editorial ledger */}
+            <div
+              style={{
+                display: "flex",
+                borderTop: `2px solid ${theme.line}`,
+                paddingTop: "42px",
+              }}
+            >
+              {coverStats.map(([label, value], idx) => (
+                <div
+                  key={label}
+                  style={{
+                    display: "flex",
+                    flexDirection: "column",
+                    flex: 1,
+                    gap: "12px",
+                    paddingLeft: idx === 0 ? 0 : 28,
+                    paddingRight: idx === 2 ? 0 : 20,
+                    borderLeft: idx === 0 ? "none" : `2px solid ${theme.line}`,
+                  }}
+                >
+                  <span
+                    style={{
+                      fontFamily: "Bodoni Moda",
+                      fontSize: 68,
+                      lineHeight: 1,
+                      color: theme.ink,
+                    }}
+                  >
+                    {value}
+                  </span>
+                  <span
+                    style={{
+                      fontFamily: "JetBrains Mono",
+                      fontSize: 24,
+                      letterSpacing: "0.08em",
+                      color: theme.muted,
+                    }}
+                  >
+                    {label.toUpperCase()}
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
         );
@@ -491,8 +639,69 @@ export function renderWrappedCardElement(
 
   return (
     <div style={baseFrameStyle}>
+      {cardId === "cover" ? (
+        <div
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            display: "flex",
+          }}
+        >
+          <div
+            style={{
+              position: "absolute",
+              top: -140,
+              left: 220,
+              width: 1240,
+              height: 1240,
+              borderRadius: "999px",
+              backgroundImage: `radial-gradient(circle, ${theme.accentSoft} 0%, transparent 65%)`,
+            }}
+          />
+          <div
+            style={{
+              position: "absolute",
+              top: 940,
+              left: -320,
+              width: 1040,
+              height: 1040,
+              borderRadius: "999px",
+              backgroundImage: `radial-gradient(circle, ${theme.accentSoft} 0%, transparent 65%)`,
+            }}
+          />
+          <svg
+            width={1080}
+            height={1920}
+            viewBox="0 0 1080 1920"
+            style={{ position: "absolute", top: 0, left: 0 }}
+          >
+            <circle cx={820} cy={480} r={390} fill="none" stroke={theme.line} strokeWidth={2} />
+            <circle cx={820} cy={480} r={530} fill="none" stroke={theme.line} strokeWidth={2} />
+            <circle
+              cx={820}
+              cy={480}
+              r={285}
+              fill="none"
+              stroke={theme.accent}
+              strokeWidth={2}
+              strokeDasharray="12 18"
+              strokeOpacity={0.42}
+            />
+            <line x1={956} y1={210} x2={1004} y2={210} stroke={theme.muted} strokeWidth={2} strokeOpacity={0.45} />
+            <line x1={980} y1={186} x2={980} y2={234} stroke={theme.muted} strokeWidth={2} strokeOpacity={0.45} />
+            <line x1={76} y1={1460} x2={124} y2={1460} stroke={theme.muted} strokeWidth={2} strokeOpacity={0.45} />
+            <line x1={100} y1={1436} x2={100} y2={1484} stroke={theme.muted} strokeWidth={2} strokeOpacity={0.45} />
+          </svg>
+        </div>
+      ) : null}
+
       <div
         style={{
+          position: "relative",
+          zIndex: 1,
           display: "flex",
           justifyContent: "space-between",
           alignItems: "baseline",
@@ -510,6 +719,8 @@ export function renderWrappedCardElement(
 
       <div
         style={{
+          position: "relative",
+          zIndex: 1,
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
