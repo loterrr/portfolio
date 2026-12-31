@@ -293,11 +293,13 @@ export function renderWrappedFrame(
       ctx.roundRect(padX, y + 26, contentW, 10, 5);
       ctx.fill();
 
-      const fillW = Math.max(24, contentW * (repo.commits / maxCommits) * timeline.barProgress);
-      ctx.fillStyle = idx === 0 ? theme.accent : theme.ink;
-      ctx.beginPath();
-      ctx.roundRect(padX, y + 26, fillW, 10, 5);
-      ctx.fill();
+      if (timeline.barProgress > 0) {
+        const fillW = Math.max(8, contentW * (repo.commits / maxCommits) * timeline.barProgress);
+        ctx.fillStyle = idx === 0 ? theme.accent : theme.ink;
+        ctx.beginPath();
+        ctx.roundRect(padX, y + 26, fillW, 10, 5);
+        ctx.fill();
+      }
     });
   } else if (cardId === "stack") {
     const langs = gh?.languages ?? [];
@@ -313,14 +315,16 @@ export function renderWrappedFrame(
 
     if (langs.length > 0) {
       const shades = [theme.accent, theme.ink, theme.secondary, theme.muted, theme.line];
-      let cursorX = padX;
-      const totalBarW = contentW * timeline.barProgress;
-      langs.forEach((l, idx) => {
-        const segW = Math.max(4, (l.percent / 100) * totalBarW - 4);
-        ctx.fillStyle = shades[idx] ?? shades[4];
-        ctx.fillRect(cursorX, 660, segW, 28);
-        cursorX += segW + 4;
-      });
+      if (timeline.barProgress > 0) {
+        let cursorX = padX;
+        const totalBarW = contentW * timeline.barProgress;
+        langs.forEach((l, idx) => {
+          const segW = Math.max(4, (l.percent / 100) * totalBarW - 4);
+          ctx.fillStyle = shades[idx] ?? shades[4];
+          ctx.fillRect(cursorX, 660, segW, 28);
+          cursorX += segW + 4;
+        });
+      }
 
       langs.forEach((l, idx) => {
         const y = 780 + idx * 96;
@@ -352,9 +356,13 @@ export function renderWrappedFrame(
       .filter((img): img is HTMLImageElement => Boolean(img))
       .slice(0, 3);
 
-    if (imgs[0]) drawCoverImage(ctx, imgs[0], padX, 560, 520, 540, 16, theme.line);
-    if (imgs[1]) drawCoverImage(ctx, imgs[1], padX + 536, 560, 400, 262, 16, theme.line);
-    if (imgs[2]) drawCoverImage(ctx, imgs[2], padX + 536, 838, 400, 262, 16, theme.line);
+    if (imgs.length === 1 && imgs[0]) {
+      drawCoverImage(ctx, imgs[0], padX, 560, contentW, 540, 16, theme.line);
+    } else {
+      if (imgs[0]) drawCoverImage(ctx, imgs[0], padX, 560, 520, 540, 16, theme.line);
+      if (imgs[1]) drawCoverImage(ctx, imgs[1], padX + 536, 560, 400, 262, 16, theme.line);
+      if (imgs[2]) drawCoverImage(ctx, imgs[2], padX + 536, 838, 400, 262, 16, theme.line);
+    }
 
     const roster = summary.projects.slice(0, 4).map((p) => p.title).join(" · ");
     const extra = summary.projects.length > 4 ? ` + ${summary.projects.length - 4} more` : "";
@@ -391,10 +399,12 @@ export function renderWrappedFrame(
       ctx.roundRect(padX, y + 24, contentW, 8, 4);
       ctx.fill();
 
-      ctx.fillStyle = idx === 0 ? theme.accent : theme.ink;
-      ctx.beginPath();
-      ctx.roundRect(padX, y + 24, Math.max(20, contentW * (pl.visits / maxVisits) * timeline.barProgress), 8, 4);
-      ctx.fill();
+      if (timeline.barProgress > 0) {
+        ctx.fillStyle = idx === 0 ? theme.accent : theme.ink;
+        ctx.beginPath();
+        ctx.roundRect(padX, y + 24, Math.max(8, contentW * (pl.visits / maxVisits) * timeline.barProgress), 8, 4);
+        ctx.fill();
+      }
     });
   } else if (cardId === "likes") {
     const hero = topBuild?.thumbnailUrl ? images.get(topBuild.thumbnailUrl) : undefined;

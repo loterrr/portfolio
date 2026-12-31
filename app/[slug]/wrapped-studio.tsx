@@ -521,43 +521,64 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
     "Ready to share to Instagram or Facebook Stories, or export as GIF, Video Reel, or ZIP",
   );
   const [exportProgress, setExportProgress] = useState<{ label: string; pct: number } | null>(null);
+  const [readyVideo, setReadyVideo] = useState<{ file: File; filename: string } | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const playStartRef = useRef(0);
+  const requestSeqRef = useRef(0);
 
-  const loadSummary = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const params = new URLSearchParams({
-        year: String(year),
-        includeUndated: String(includeUndated),
-        includeDrafts: String(includeDrafts),
-      });
-      const response = await fetch(`/api/moderation/wrapped?${params}`, {
-        credentials: "same-origin",
-        cache: "no-store",
-        signal: AbortSignal.timeout(15_000),
-      });
-      if (response.status === 401) {
-        onUnauthorized();
-        return;
+  const loadSummary = useCallback(
+    async (externalSignal?: AbortSignal) => {
+      const seq = ++requestSeqRef.current;
+      setLoading(true);
+      setError("");
+      setReadyVideo(null);
+      try {
+        const params = new URLSearchParams({
+          year: String(year),
+          includeUndated: String(includeUndated),
+          includeDrafts: String(includeDrafts),
+        });
+        const timeoutSignal = AbortSignal.timeout(15_000);
+        const signal = externalSignal
+          ? AbortSignal.any([externalSignal, timeoutSignal])
+          : timeoutSignal;
+        const response = await fetch(`/api/moderation/wrapped?${params}`, {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal,
+        });
+        if (seq !== requestSeqRef.current) return;
+        if (response.status === 401) {
+          onUnauthorized();
+          return;
+        }
+        const payload = (await response.json()) as WrappedSummary & { error?: string };
+        if (!response.ok) {
+          throw new Error(payload.error || "Could not load Wrapped recap.");
+        }
+        if (seq === requestSeqRef.current) {
+          setSummary(payload);
+        }
+      } catch (err) {
+        if ((err as Error).name === "AbortError" || seq !== requestSeqRef.current) return;
+        setError(err instanceof Error ? err.message : "Could not load Wrapped recap.");
+      } finally {
+        if (seq === requestSeqRef.current) setLoading(false);
       }
-      const payload = (await response.json()) as WrappedSummary & { error?: string };
-      if (!response.ok) {
-        throw new Error(payload.error || "Could not load Wrapped recap.");
-      }
-      setSummary(payload);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load Wrapped recap.");
-    } finally {
-      setLoading(false);
-    }
-  }, [year, includeUndated, includeDrafts, onUnauthorized]);
+    },
+    [year, includeUndated, includeDrafts, onUnauthorized],
+  );
 
   useEffect(() => {
-    void loadSummary();
+    const controller = new AbortController();
+    void loadSummary(controller.signal);
+    return () => controller.abort();
   }, [loadSummary]);
+
+  useEffect(() => {
+    setReadyVideo(null);
+  }, [theme]);
 
   useEffect(() => {
     if (!playing || reducedMotion || viewMode !== "player") return;
@@ -607,7 +628,7 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
   }, [viewMode, stepCard, reducedMotion]);
 
   const fetchCardPng = useCallback(
-    async (cardId: WrappedCardId): Promise<Blob> => {
+    async (cardId: WrappedCardId, externalSignal?: AbortSignal): Promise<Blob> => {
       const params = new URLSearchParams({
         card: cardId,
         year: String(year),
@@ -615,10 +636,14 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
         includeUndated: String(includeUndated),
         includeDrafts: String(includeDrafts),
       });
+      const timeoutSignal = AbortSignal.timeout(30_000);
+      const signal = externalSignal
+        ? AbortSignal.any([externalSignal, timeoutSignal])
+        : timeoutSignal;
       const response = await fetch(`/api/moderation/wrapped/card?${params}`, {
         credentials: "same-origin",
         cache: "no-store",
-        signal: AbortSignal.timeout(30_000),
+        signal,
       });
       if (response.status === 401) {
         onUnauthorized();
@@ -676,28 +701,40 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
   async function handleExportZip() {
     if (!summary || exportProgress || selectedZipCount === 0) return;
     const selectedCards = WRAPPED_CARD_IDS.filter((_, i) => included[i]);
-    setExportProgress({ label: `Rendering ${selectedCards.length} PNGs for ZIP`, pct: 10 });
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setExportProgress({ label: `Rendering card 1/${selectedCards.length}`, pct: 5 });
     try {
-      const entries = await Promise.all(
-        selectedCards.map(async (cardId, idx) => {
-          const blob = await fetchCardPng(cardId);
-          const bytes = new Uint8Array(await blob.arrayBuffer());
-          const num = String(WRAPPED_CARD_IDS.indexOf(cardId) + 1).padStart(2, "0");
-          setExportProgress({
-            label: `Bundling card ${idx + 1}/${selectedCards.length}`,
-            pct: Math.round(((idx + 1) / selectedCards.length) * 90),
-          });
-          return { name: `${num}-${cardId}.png`, data: bytes };
-        }),
-      );
+      const entries: Array<{ name: string; data: Uint8Array }> = [];
+      for (let i = 0; i < selectedCards.length; i++) {
+        if (controller.signal.aborted) {
+          throw new DOMException("Export cancelled", "AbortError");
+        }
+        const cardId = selectedCards[i];
+        setExportProgress({
+          label: `Rendering card ${i + 1}/${selectedCards.length}`,
+          pct: Math.round(((i + 0.5) / selectedCards.length) * 95),
+        });
+        const blob = await fetchCardPng(cardId, controller.signal);
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        const num = String(WRAPPED_CARD_IDS.indexOf(cardId) + 1).padStart(2, "0");
+        entries.push({ name: `${num}-${cardId}.png`, data: bytes });
+      }
       const zipBytes = createStoreZip(entries);
       const zipCopy = new Uint8Array(zipBytes.byteLength);
       zipCopy.set(zipBytes);
       triggerDownload(new Blob([zipCopy], { type: "application/zip" }), `loter-wrapped-${year}.zip`);
       setStatusMessage(`Saved loter-wrapped-${year}.zip (${entries.length} PNGs)`);
     } catch (err) {
-      setStatusMessage(err instanceof Error ? err.message : "Could not build ZIP.");
+      setStatusMessage(
+        (err as Error).name === "AbortError"
+          ? "ZIP export cancelled"
+          : err instanceof Error
+            ? err.message
+            : "Could not build ZIP.",
+      );
     } finally {
+      abortRef.current = null;
       setExportProgress(null);
     }
   }
@@ -728,22 +765,40 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
     if (!summary || exportProgress) return;
     const controller = new AbortController();
     abortRef.current = controller;
-    setExportProgress({ label: "Recording 1080×1920 Video Reel (27s): card 1/9", pct: 2 });
+    setReadyVideo(null);
+    setExportProgress({ label: "Recording 1080×1920 Video Reel (keep tab active): card 1/9", pct: 2 });
     try {
       const { blob, extension, mimeType } = await exportWrappedVideo(summary, theme, {
         signal: controller.signal,
         onProgress: (cardIdx, pct) =>
-          setExportProgress({ label: `Recording 1080×1920 Video Reel: card ${cardIdx + 1}/9`, pct }),
+          setExportProgress({
+            label: `Recording 1080×1920 Video Reel (keep tab active): card ${cardIdx + 1}/9`,
+            pct,
+          }),
       });
       const filename = `loter-wrapped-${year}.${extension}`;
       const file = new File([blob], filename, { type: mimeType });
-      if (typeof navigator !== "undefined" && navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: `${year} Portfolio Wrapped` });
-        setStatusMessage(`Shared ${filename} via Story Share Sheet`);
-      } else {
-        triggerDownload(blob, filename);
-        setStatusMessage(`Saved ${filename} (27s 1080×1920 Story Reel)`);
+      const canShareFile = typeof navigator !== "undefined" && Boolean(navigator.canShare?.({ files: [file] }));
+      if (canShareFile) {
+        setReadyVideo({ file, filename });
+        try {
+          await navigator.share({ files: [file], title: `${year} Portfolio Wrapped` });
+          setStatusMessage(`Shared ${filename} via Story Share Sheet`);
+          return;
+        } catch (shareErr) {
+          if ((shareErr as Error).name === "AbortError") {
+            triggerDownload(blob, filename);
+            setStatusMessage(`Saved ${filename} (tap Share recorded video to post to IG/FB Stories)`);
+            return;
+          }
+        }
       }
+      triggerDownload(blob, filename);
+      setStatusMessage(
+        canShareFile
+          ? `Saved ${filename} (tap Share recorded video to post to IG/FB Stories)`
+          : `Saved ${filename} (27s 1080×1920 Story Reel)`,
+      );
     } catch (err) {
       setStatusMessage(
         (err as Error).name === "AbortError"
@@ -755,6 +810,18 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
     } finally {
       abortRef.current = null;
       setExportProgress(null);
+    }
+  }
+
+  async function handleShareReadyVideo() {
+    if (!readyVideo) return;
+    try {
+      await navigator.share({ files: [readyVideo.file], title: `${year} Portfolio Wrapped` });
+      setStatusMessage(`Shared ${readyVideo.filename} via Story Share Sheet`);
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") {
+        setStatusMessage("Could not open share sheet for this video file.");
+      }
     }
   }
 
@@ -1013,6 +1080,16 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
                   >
                     <Film size={16} strokeWidth={1.5} aria-hidden="true" /> Save Video Reel (27s)
                   </button>
+                  {readyVideo ? (
+                    <button
+                      type="button"
+                      className="wrapped-btn wrapped-btn-primary"
+                      disabled={Boolean(exportProgress)}
+                      onClick={() => void handleShareReadyVideo()}
+                    >
+                      <Share2 size={16} strokeWidth={1.5} aria-hidden="true" /> Share recorded video
+                    </button>
+                  ) : null}
                 </div>
               </div>
 
