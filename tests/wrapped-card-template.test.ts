@@ -138,17 +138,31 @@ test("detectImageMimeType sniffs magic bytes for misnamed JPEGs and standard for
   assert.equal(detectImageMimeType(new Uint8Array([0x01, 0x02]), "unknown.bin"), "image/png");
 });
 
+function collectStyles(node: unknown): Array<Record<string, unknown>> {
+  if (node === null || node === undefined || typeof node !== "object") return [];
+  if (Array.isArray(node)) return node.flatMap(collectStyles);
+  if ("props" in node) {
+    const props = (node as { props?: { style?: Record<string, unknown>; children?: unknown } }).props;
+    if (!props) return [];
+    const own = props.style ? [props.style] : [];
+    return [...own, ...collectStyles(props.children)];
+  }
+  return [];
+}
+
 test("renderWrappedCardElement renders redesigned cover across all 5 themes with GitHub data", () => {
   const summary = makeSummary(true);
   const themes = Object.keys(WRAPPED_THEMES) as WrappedThemeId[];
   for (const themeId of themes) {
+    const theme = WRAPPED_THEMES[themeId];
     const tree = renderWrappedCardElement(summary, "cover", themeId, {
       avatarDataUri: "data:image/jpeg;base64,AAAA",
       projectImages: {},
     });
     const text = collectText(tree).join(" ");
-    assert.match(text, /FULL RECAP · 09 CHAPTERS/);
+    assert.doesNotMatch(text, /FULL RECAP · 09 CHAPTERS/);
     assert.doesNotMatch(text, /ANNUAL EDITION · 09 CHAPTERS/);
+    assert.match(text, /YEAR IN REVIEW/);
     assert.match(text, /2026/);
     assert.match(text, /Portfolio Wrapped/);
     assert.match(text, /Luther John Allen Concepcion/);
@@ -159,6 +173,18 @@ test("renderWrappedCardElement renders redesigned cover across all 5 themes with
     assert.match(text, /1,234/);
     assert.match(text, /VISITS/);
     assert.match(text, /5,678/);
+
+    const styles = collectStyles(tree);
+    assert.equal(
+      styles.some((s) => s.backgroundColor === theme.accentSoft && s.borderRadius === "999px"),
+      false,
+      `unexpected accentSoft rounded pill in theme ${themeId}`,
+    );
+    assert.equal(
+      styles.some((s) => s.height === 2 && s.backgroundColor === theme.accent),
+      false,
+      `unexpected accent divider line in theme ${themeId}`,
+    );
   }
 });
 

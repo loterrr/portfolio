@@ -273,23 +273,11 @@ function WrappedPoster({
 
             <div className="wrapped-cover-content">
               <div className="wrapped-cover-masthead">
-                <div className="wrapped-edition-pill">
-                  <span className="wrapped-edition-dot" aria-hidden="true" />
-                  <span>Full recap · 09 chapters</span>
-                </div>
                 <MaskedReveal active={motionActive} delay={0} duration={0.46} nonBlank={true}>
                   <div className="wrapped-hero-num wrapped-hero-year">{summary.year}</div>
                 </MaskedReveal>
                 <div className="wrapped-cover-subtitle-row">
                   <span className="wrapped-cover-subtitle">Portfolio Wrapped</span>
-                  <div className="wrapped-cover-subtitle-rule">
-                    <AnimatedRule
-                      active={motionActive}
-                      delay={0.14}
-                      duration={0.48}
-                      className="is-accent"
-                    />
-                  </div>
                   <span className="wrapped-cover-stamp">Year in review</span>
                 </div>
               </div>

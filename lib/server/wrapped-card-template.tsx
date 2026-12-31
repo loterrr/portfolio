@@ -65,39 +65,11 @@ export function renderWrappedCardElement(
               flexDirection: "column",
               justifyContent: "space-between",
               flex: 1,
-              padding: "54px 0 46px",
+              padding: "76px 0 48px",
             }}
           >
             {/* Masthead */}
-            <div style={{ display: "flex", flexDirection: "column", gap: "26px" }}>
-              <div style={{ display: "flex" }}>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "14px",
-                    padding: "12px 26px",
-                    borderRadius: "999px",
-                    backgroundColor: theme.accentSoft,
-                    border: `2px solid ${theme.border}`,
-                    fontFamily: "JetBrains Mono",
-                    fontSize: 24,
-                    letterSpacing: "0.08em",
-                    color: theme.ink,
-                  }}
-                >
-                  <div
-                    style={{
-                      width: 12,
-                      height: 12,
-                      borderRadius: "999px",
-                      backgroundColor: theme.accent,
-                    }}
-                  />
-                  <span>FULL RECAP · 09 CHAPTERS</span>
-                </div>
-              </div>
-
+            <div style={{ display: "flex", flexDirection: "column", gap: "30px" }}>
               <div
                 style={{
                   fontFamily: "Bodoni Moda",
@@ -110,18 +82,17 @@ export function renderWrappedCardElement(
                 {String(summary.year)}
               </div>
 
-              <div style={{ display: "flex", alignItems: "center", gap: "26px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "baseline",
+                  gap: "24px",
+                }}
+              >
                 <span style={{ fontFamily: "Bodoni Moda", fontSize: 48, color: theme.ink, lineHeight: 1.05 }}>
                   Portfolio Wrapped
                 </span>
-                <div
-                  style={{
-                    flex: 1,
-                    height: 2,
-                    backgroundColor: theme.accent,
-                    opacity: 0.72,
-                  }}
-                />
                 <span
                   style={{
                     fontFamily: "JetBrains Mono",

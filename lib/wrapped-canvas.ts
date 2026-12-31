@@ -356,10 +356,10 @@ function drawCardBody(
   ctx.textBaseline = "alphabetic";
 
   if (cardId === "cover") {
-    // Non-blank Frame 0: backdrop, pill, monumental year, and creator card stay legible at t=0
+    // Non-blank Frame 0: backdrop, monumental year, and creator card stay legible at t=0
     const motifSettle = windowProgress(t, 0, 900, easeOutCubic);
     const yearSettle = windowProgress(t, 0, 460, easeOutQuart);
-    const subtitleRuleP = windowProgress(t, 140, 480, easeOutQuart);
+    const stampP = windowProgress(t, 120, 420, easeOutCubic);
     const cardSettle = windowProgress(t, 60, 460, easeOutCubic);
     const avatarSettle = windowProgress(t, 40, 500, easeOutCubic);
     const ledgerRuleP = windowProgress(t, 220, 460, easeOutQuart);
@@ -422,42 +422,11 @@ function drawCardBody(
     drawRegistrationMark(980, 210);
     drawRegistrationMark(100, 1460);
 
-    // 3. Edition masthead pill
-    const pillText = "FULL RECAP · 09 CHAPTERS";
-    ctx.save();
-    ctx.font = '400 24px "JetBrains Mono", monospace';
-    const pillTextW = ctx.measureText(pillText).width;
-    const pillW = pillTextW + 78;
-    const pillH = 56;
-    const pillX = PAD_X;
-    const pillY = 200;
-
-    ctx.fillStyle = theme.accentSoft;
-    ctx.beginPath();
-    ctx.roundRect(pillX, pillY, pillW, pillH, 28);
-    ctx.fill();
-
-    ctx.strokeStyle = theme.border;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(pillX, pillY, pillW, pillH, 28);
-    ctx.stroke();
-
-    ctx.fillStyle = theme.accent;
-    ctx.beginPath();
-    ctx.arc(pillX + 28, pillY + pillH / 2, 7, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = theme.ink;
-    ctx.textBaseline = "middle";
-    ctx.fillText(pillText, pillX + 50, pillY + pillH / 2 + 1);
-    ctx.restore();
-
-    // 4. Monumental year & subtitle row
+    // 3. Monumental year & subtitle row
     ctx.textBaseline = "alphabetic";
     ctx.fillStyle = theme.ink;
     ctx.font = '400 286px "Bodoni Moda", Georgia, serif';
-    drawMaskedTextLine(ctx, String(summary.year), PAD_X, 545, 286, yearSettle, {
+    drawMaskedTextLine(ctx, String(summary.year), PAD_X, 445, 286, yearSettle, {
       minAlpha: 0.94,
       riseMultiplier: 0.06,
     });
@@ -467,7 +436,7 @@ function drawCardBody(
     ctx.font = '400 48px "Bodoni Moda", Georgia, serif';
     const subW = ctx.measureText(subLabel).width;
     ctx.fillStyle = theme.ink;
-    drawMaskedTextLine(ctx, subLabel, PAD_X, 635, 48, windowProgress(t, 80, 440, easeOutQuart), {
+    drawMaskedTextLine(ctx, subLabel, PAD_X, 535, 48, windowProgress(t, 80, 440, easeOutQuart), {
       minAlpha: 0.92,
       riseMultiplier: 0.14,
       clipWidth: subW + 24,
@@ -476,23 +445,14 @@ function drawCardBody(
     ctx.font = '400 22px "JetBrains Mono", monospace';
     const stampW = ctx.measureText(stampLabel).width;
     ctx.save();
-    ctx.globalAlpha *= 0.85 + 0.15 * subtitleRuleP;
+    ctx.globalAlpha *= 0.85 + 0.15 * stampP;
     ctx.fillStyle = theme.muted;
-    ctx.fillText(stampLabel, REF_W - PAD_X - stampW, 628);
+    ctx.fillText(stampLabel, REF_W - PAD_X - stampW, 535);
     ctx.restore();
 
-    const midRuleStartX = PAD_X + subW + 28;
-    const midRuleEndX = REF_W - PAD_X - stampW - 28;
-    if (midRuleEndX > midRuleStartX) {
-      ctx.save();
-      ctx.globalAlpha *= 0.72;
-      drawAnimatedRule(ctx, midRuleStartX, 622, midRuleEndX - midRuleStartX, theme.accent, subtitleRuleP, 2);
-      ctx.restore();
-    }
-
-    // 5. Elevated creator card
+    // 4. Elevated creator card
     const cardX = PAD_X;
-    const cardY = 875;
+    const cardY = 840;
     const cardW = CONTENT_W;
     const cardH = 290;
     const cardDy = (1 - cardSettle) * 18;
@@ -564,7 +524,7 @@ function drawCardBody(
     ctx.restore();
     ctx.restore();
 
-    // 6. Bottom 3-stat editorial ledger (settles cleanly at 140 + 160 + 700 = 1000ms)
+    // 5. Bottom 3-stat editorial ledger (settles cleanly at 140 + 160 + 700 = 1000ms)
     drawAnimatedRule(ctx, PAD_X, 1495, CONTENT_W, theme.line, ledgerRuleP, 2);
 
     const coverStats: Array<[string, number]> = gh
