@@ -85,3 +85,26 @@ test("toGithubYearStats excludes private repositories, computes peakMonth, and k
 test("toGithubYearStats returns null when user is null", () => {
   assert.equal(toGithubYearStats({ user: null }, 2026), null);
 });
+
+test("toGithubYearStats returns em-dash peakMonth when all days have zero contributions", () => {
+  const emptyYear: GithubYearGraphqlData = {
+    user: {
+      login: "loterrr",
+      contributionsCollection: {
+        totalCommitContributions: 0,
+        totalPullRequestContributions: 0,
+        totalIssueContributions: 0,
+        totalRepositoryContributions: 0,
+        restrictedContributionsCount: 0,
+        contributionCalendar: {
+          weeks: [{ contributionDays: [{ date: "2026-01-01", contributionCount: 0, weekday: 4 }] }],
+        },
+        commitContributionsByRepository: [],
+      },
+      repositories: { totalCount: 0, nodes: [] },
+    },
+  };
+  const stats = toGithubYearStats(emptyYear, 2026);
+  assert.ok(stats);
+  assert.equal(stats.contributions.peakMonth, "—");
+});

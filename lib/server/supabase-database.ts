@@ -350,20 +350,60 @@ export async function openSupabaseDatabase(url: string, key: string, catalog: { 
       const endMs = Date.UTC(year + 1, 0, 1);
       const startIso = new Date(startMs).toISOString();
       const endIso = new Date(endMs).toISOString();
+      const pageSize = 1000;
+      const maxPages = 10;
 
-      const [visitsRes, projectsRes, likesRes, commentsRes] = await Promise.all([
-        supabase
-          .from("visits")
-          .select("visitor_id, city, province, country, visited_at")
-          .gte("visited_at", startMs)
-          .lt("visited_at", endMs)
-          .limit(10000),
+      async function fetchPagedVisits() {
+        const allRows: Array<{ visitor_id: unknown; city: unknown; province: unknown; country: unknown; visited_at: unknown }> = [];
+        let exactCount: number | null = null;
+        for (let page = 0; page < maxPages; page++) {
+          const from = page * pageSize;
+          const to = from + pageSize - 1;
+          const res = await supabase
+            .from("visits")
+            .select("visitor_id, city, province, country, visited_at", page === 0 ? { count: "exact" } : undefined)
+            .gte("visited_at", startMs)
+            .lt("visited_at", endMs)
+            .order("id", { ascending: true })
+            .range(from, to);
+          if (res.error) {
+            if (res.error.code === "42P01" || res.error.code === "PGRST205" || /visits/i.test(res.error.message ?? "")) {
+              throw new ApiError(503, "Analytics table not found. Run supabase/migrations/20261226_visits.sql in Supabase.");
+            }
+            throw res.error;
+          }
+          if (page === 0 && typeof res.count === "number") exactCount = res.count;
+          const batch = res.data || [];
+          allRows.push(...batch);
+          if (batch.length < pageSize) break;
+        }
+        return { rows: allRows, exactCount };
+      }
+
+      async function fetchPagedLikes() {
+        const allRows: Array<{ project_id: unknown; created_at: unknown }> = [];
+        for (let page = 0; page < maxPages; page++) {
+          const from = page * pageSize;
+          const to = from + pageSize - 1;
+          const res = await supabase
+            .from("likes")
+            .select("project_id, created_at")
+            .gte("created_at", startMs)
+            .lt("created_at", endMs)
+            .order("created_at", { ascending: true })
+            .range(from, to);
+          if (res.error) throw res.error;
+          const batch = res.data || [];
+          allRows.push(...batch);
+          if (batch.length < pageSize) break;
+        }
+        return allRows;
+      }
+
+      const [visitsResult, projectsRes, likesRows, commentsRes] = await Promise.all([
+        fetchPagedVisits(),
         supabase.from("projects").select("id, title"),
-        supabase
-          .from("likes")
-          .select("project_id, created_at")
-          .gte("created_at", startMs)
-          .lt("created_at", endMs),
+        fetchPagedLikes(),
         supabase
           .from("comments")
           .select("project_id, name, body, status, created_at")
@@ -373,17 +413,10 @@ export async function openSupabaseDatabase(url: string, key: string, catalog: { 
           .order("id", { ascending: false }),
       ]);
 
-      if (visitsRes.error) {
-        if (visitsRes.error.code === "42P01" || visitsRes.error.code === "PGRST205" || /visits/i.test(visitsRes.error.message ?? "")) {
-          throw new ApiError(503, "Analytics table not found. Run supabase/migrations/20261226_visits.sql in Supabase.");
-        }
-        throw visitsRes.error;
-      }
       if (projectsRes.error) throw projectsRes.error;
-      if (likesRes.error) throw likesRes.error;
       if (commentsRes.error) throw commentsRes.error;
 
-      const visits = (visitsRes.data || []).filter((row) => {
+      const visits = visitsResult.rows.filter((row) => {
         const ts = Number(row.visited_at);
         return ts >= startMs && ts < endMs;
       });
@@ -417,7 +450,7 @@ export async function openSupabaseDatabase(url: string, key: string, catalog: { 
         }));
 
       const likesByProject = new Map<string, number>();
-      for (const like of likesRes.data || []) {
+      for (const like of likesRows) {
         const ts = Number(like.created_at);
         if (Number.isFinite(ts) && (ts < startMs || ts >= endMs)) continue;
         const pid = String(like.project_id);
@@ -436,7 +469,7 @@ export async function openSupabaseDatabase(url: string, key: string, catalog: { 
 
       return {
         year,
-        totalVisits: visits.length,
+        totalVisits: visitsResult.exactCount ?? visits.length,
         uniqueVisitors: uniqueVisitors.size,
         topLocations,
         totalLikes: topProjects.reduce((sum, item) => sum + item.likes, 0),

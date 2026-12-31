@@ -1,10 +1,10 @@
-import { WRAPPED_CHAPTER_TITLES, WRAPPED_THEMES } from "../wrapped-themes";
+import { WRAPPED_CHAPTER_TITLES, WRAPPED_THEMES } from "../wrapped-themes.ts";
 import {
   WRAPPED_CARD_IDS,
   type WrappedCardId,
   type WrappedSummary,
   type WrappedThemeId,
-} from "../wrapped-types";
+} from "../wrapped-types.ts";
 
 export type WrappedCardAssets = {
   avatarDataUri: string | null;
@@ -232,7 +232,8 @@ export function renderWrappedCardElement(
                       <div
                         key={l.name}
                         style={{
-                          width: `${Math.max(4, l.percent)}%`,
+                          flexGrow: Math.max(4, l.percent),
+                          flexBasis: 0,
                           height: 28,
                           backgroundColor: shades[idx] ?? shades[4],
                         }}
@@ -287,7 +288,7 @@ export function renderWrappedCardElement(
               <div style={{ display: "flex", gap: "16px", height: 540 }}>
                 <img
                   src={imgs[0].uri}
-                  width={520}
+                  width={imgs.length === 1 ? 936 : 520}
                   height={540}
                   style={{ borderRadius: 16, objectFit: "cover", border: `2px solid ${theme.line}` }}
                 />

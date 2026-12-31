@@ -281,7 +281,7 @@ export function toGithubYearStats(data: GithubYearGraphqlData, year: number): Wr
       privateContributions: col.restrictedContributionsCount,
       activeDays: summary.activeDays,
       longestStreak: summary.longestStreak,
-      peakMonth: MONTH_NAMES[peakMonthIdx],
+      peakMonth: summary.total > 0 ? MONTH_NAMES[peakMonthIdx] : "—",
     },
     publicRepositories: user.repositories.totalCount,
     topRepositories,

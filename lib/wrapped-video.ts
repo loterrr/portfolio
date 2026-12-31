@@ -48,9 +48,11 @@ export async function exportWrappedVideo(
 
   return new Promise((resolve, reject) => {
     let rafId = 0;
+    let onAbortRef: (() => void) | null = null;
 
     const cleanup = () => {
       if (rafId) cancelAnimationFrame(rafId);
+      if (onAbortRef) options.signal?.removeEventListener("abort", onAbortRef);
       stream.getTracks().forEach((track) => track.stop());
     };
 
@@ -59,6 +61,7 @@ export async function exportWrappedVideo(
       if (recorder.state !== "inactive") recorder.stop();
       reject(new DOMException("Export cancelled", "AbortError"));
     };
+    onAbortRef = onAbort;
 
     if (options.signal?.aborted) {
       onAbort();
@@ -75,7 +78,6 @@ export async function exportWrappedVideo(
     };
     recorder.onstop = () => {
       cleanup();
-      options.signal?.removeEventListener("abort", onAbort);
       if (options.signal?.aborted) return;
       const resolvedMime = mimeType || (extension === "mp4" ? "video/mp4" : "video/webm");
       resolve({ blob: new Blob(chunks, { type: resolvedMime }), extension, mimeType: resolvedMime });

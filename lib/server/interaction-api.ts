@@ -134,6 +134,36 @@ export function createInteractionApi(
     }
   }
 
+  async function buildWrappedSummaryForRequest(request: Request) {
+    requireAdmin(request);
+    const params = new URL(request.url).searchParams;
+    const currentYear = new Date().getUTCFullYear();
+    const rawYear = params.get("year");
+    const year = rawYear === null ? currentYear : Number(rawYear);
+    if (!Number.isInteger(year) || year < 2020 || year > currentYear + 1) {
+      throw new ApiError(400, "Invalid wrapped year.");
+    }
+    const includeUndated = params.get("includeUndated") !== "false";
+    const includeDrafts = params.get("includeDrafts") === "true";
+    const db = await database();
+    if (!db.getWrappedAnalytics) {
+      throw new ApiError(503, "Wrapped analytics is unavailable.");
+    }
+    const [dbStats, github] = await Promise.all([
+      db.getWrappedAnalytics(year),
+      fetchGithubYearStats(year).catch(() => null),
+    ]);
+    return buildWrappedSummary({
+      year,
+      includeUndated,
+      includeDrafts,
+      catalog: portfolioProjects,
+      github,
+      db: dbStats,
+      siteUrl: getSiteUrl(),
+    });
+  }
+
   return {
     getInteractions: endpoint(async (request) => {
       const db = await database();
@@ -228,65 +258,7 @@ export function createInteractionApi(
     requireAdminRequest(request: Request) {
       requireAdmin(request);
     },
-    async buildWrappedSummaryForRequest(request: Request) {
-      requireAdmin(request);
-      const params = new URL(request.url).searchParams;
-      const currentYear = new Date().getUTCFullYear();
-      const rawYear = params.get("year");
-      const year = rawYear === null ? currentYear : Number(rawYear);
-      if (!Number.isInteger(year) || year < 2020 || year > currentYear + 1) {
-        throw new ApiError(400, "Invalid wrapped year.");
-      }
-      const includeUndated = params.get("includeUndated") !== "false";
-      const includeDrafts = params.get("includeDrafts") === "true";
-      const db = await database();
-      if (!db.getWrappedAnalytics) {
-        throw new ApiError(503, "Wrapped analytics is unavailable.");
-      }
-      const [dbStats, github] = await Promise.all([
-        db.getWrappedAnalytics(year),
-        fetchGithubYearStats(year).catch(() => null),
-      ]);
-      return buildWrappedSummary({
-        year,
-        includeUndated,
-        includeDrafts,
-        catalog: portfolioProjects,
-        github,
-        db: dbStats,
-        siteUrl: getSiteUrl(),
-      });
-    },
-    getWrapped: endpoint(async (request) => {
-      requireAdmin(request);
-      const params = new URL(request.url).searchParams;
-      const currentYear = new Date().getUTCFullYear();
-      const rawYear = params.get("year");
-      const year = rawYear === null ? currentYear : Number(rawYear);
-      if (!Number.isInteger(year) || year < 2020 || year > currentYear + 1) {
-        throw new ApiError(400, "Invalid wrapped year.");
-      }
-      const includeUndated = params.get("includeUndated") !== "false";
-      const includeDrafts = params.get("includeDrafts") === "true";
-      const db = await database();
-      if (!db.getWrappedAnalytics) {
-        throw new ApiError(503, "Wrapped analytics is unavailable.");
-      }
-      const [dbStats, github] = await Promise.all([
-        db.getWrappedAnalytics(year),
-        fetchGithubYearStats(year).catch(() => null),
-      ]);
-      return json(
-        buildWrappedSummary({
-          year,
-          includeUndated,
-          includeDrafts,
-          catalog: portfolioProjects,
-          github,
-          db: dbStats,
-          siteUrl: getSiteUrl(),
-        }),
-      );
-    }),
+    buildWrappedSummaryForRequest,
+    getWrapped: endpoint(async (request) => json(await buildWrappedSummaryForRequest(request))),
   };
 }
