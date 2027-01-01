@@ -53,9 +53,10 @@ export async function GET(request: Request) {
     const summary = await interactionApi.buildWrappedSummaryForRequest(request);
 
     const imagePaths = new Set<string>();
+    if (summary.spotlightBuild?.thumbnailUrl) imagePaths.add(summary.spotlightBuild.thumbnailUrl);
     if (summary.topBuild?.thumbnailUrl) imagePaths.add(summary.topBuild.thumbnailUrl);
     for (const p of summary.projects) {
-      if (p.thumbnailUrl && imagePaths.size < 4) imagePaths.add(p.thumbnailUrl);
+      if (p.thumbnailUrl && imagePaths.size < 5) imagePaths.add(p.thumbnailUrl);
     }
 
     const [[bodoniData, jost400Data, jost500Data, monoData], avatarDataUri, ...loadedImages] = await Promise.all([

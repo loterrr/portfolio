@@ -5,7 +5,7 @@ import {
   renderWrappedTimelineFrame,
 } from "./wrapped-canvas.ts";
 import { CARD_DURATION_MS, buildGifFrameSchedule } from "./wrapped-timeline.ts";
-import { WRAPPED_CARD_IDS, type WrappedSummary, type WrappedThemeId } from "./wrapped-types.ts";
+import { WRAPPED_CARD_IDS, type WrappedCardId, type WrappedSummary, type WrappedThemeId } from "./wrapped-types.ts";
 
 function yieldToMainThread(): Promise<void> {
   if (typeof MessageChannel !== "undefined") {
@@ -22,6 +22,7 @@ function buildSharedPalette(
   summary: WrappedSummary,
   themeId: WrappedThemeId,
   images: Map<string, HTMLImageElement>,
+  cardIds: ReadonlyArray<WrappedCardId>,
 ): number[][] {
   const sampleW = 180;
   const sampleH = 320;
@@ -31,7 +32,7 @@ function buildSharedPalette(
   const sampleCtx = sampleCanvas.getContext("2d", { willReadFrequently: true });
   if (!sampleCtx) throw new Error("Unable to create 2D palette sampling context.");
 
-  const cardCount = WRAPPED_CARD_IDS.length;
+  const cardCount = cardIds.length;
   const stride = sampleW * sampleH * 4;
   const combined = new Uint8Array(cardCount * stride);
 
@@ -39,6 +40,7 @@ function buildSharedPalette(
     const settledElapsedMs = cardIndex * CARD_DURATION_MS + (CARD_DURATION_MS - 1);
     renderWrappedTimelineFrame(sampleCtx, summary, themeId, settledElapsedMs, sampleW, sampleH, images, {
       loopSeam: false,
+      cardIds,
     });
     const { data } = sampleCtx.getImageData(0, 0, sampleW, sampleH);
     combined.set(data, cardIndex * stride);
@@ -52,6 +54,7 @@ export async function exportWrappedGif(
   themeId: WrappedThemeId,
   options: {
     signal?: AbortSignal;
+    cardIds?: ReadonlyArray<WrappedCardId>;
     onProgress?: (cardIndex: number, pct: number) => void;
   } = {},
 ): Promise<Blob> {
@@ -59,6 +62,7 @@ export async function exportWrappedGif(
     throw new Error("GIF export requires a browser environment.");
   }
 
+  const cardIds = options.cardIds && options.cardIds.length > 0 ? options.cardIds : WRAPPED_CARD_IDS;
   await ensureWrappedCanvasFonts();
   const images = await preloadWrappedImages(summary);
 
@@ -74,9 +78,9 @@ export async function exportWrappedGif(
     throw new DOMException("Export cancelled", "AbortError");
   }
 
-  // One shared 256-color Global Color Table across all 9 cards eliminates color shimmer
-  const sharedPalette = buildSharedPalette(summary, themeId, images);
-  const schedule = buildGifFrameSchedule();
+  // One shared 256-color Global Color Table across all cards eliminates color shimmer
+  const sharedPalette = buildSharedPalette(summary, themeId, images, cardIds);
+  const schedule = buildGifFrameSchedule(cardIds);
   const totalFrames = schedule.length;
   const gif = GIFEncoder();
 
@@ -88,6 +92,7 @@ export async function exportWrappedGif(
     const frameSpec = schedule[i];
     renderWrappedTimelineFrame(ctx, summary, themeId, frameSpec.elapsedMs, width, height, images, {
       loopSeam: true,
+      cardIds,
     });
 
     const { data } = ctx.getImageData(0, 0, width, height);

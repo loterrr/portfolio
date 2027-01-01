@@ -49,6 +49,8 @@ export function buildWrappedSummary(input: {
   catalog: ReadonlyArray<Project>;
   github: WrappedGithubYearStats | null;
   db: WrappedDbYearStats;
+  previousDb?: WrappedDbYearStats | null;
+  spotlightProjectId?: string | null;
   siteUrl: URL;
 }): WrappedSummary {
   const likesByProject = new Map(input.db.topProjects.map((item) => [item.projectId, item.likes]));
@@ -64,6 +66,25 @@ export function buildWrappedSummary(input: {
     [...projects].sort(
       (a, b) => b.likes - a.likes || Number(b.featured) - Number(a.featured) || a.title.localeCompare(b.title),
     )[0] ?? null;
+
+  const spotlightBuild =
+    (input.spotlightProjectId ? projects.find((p) => p.id === input.spotlightProjectId) : undefined) ?? topBuild;
+
+  const previousYearProjects = filterWrappedProjects(input.catalog, input.year - 1, {
+    includeUndated: false,
+    includeDrafts: input.includeDrafts,
+  });
+
+  const previousYear = input.previousDb
+    ? {
+        year: input.year - 1,
+        totalVisits: input.previousDb.totalVisits,
+        uniqueVisitors: input.previousDb.uniqueVisitors,
+        totalLikes: input.previousDb.totalLikes,
+        approvedComments: input.previousDb.approvedComments,
+        projectCount: previousYearProjects.length,
+      }
+    : null;
 
   const stackCounts = new Map<string, number>();
   for (const project of projects) {
@@ -89,9 +110,52 @@ export function buildWrappedSummary(input: {
     watermark: formatWatermarkLabel(input.siteUrl),
     projects,
     topBuild,
+    spotlightBuild,
     topStack,
     github: input.github,
     db: input.db,
+    previousYear,
     persona: computeBuilderPersona(projects, input.github),
   };
+}
+
+export type WrappedYoyRow = {
+  label: string;
+  current: number;
+  previous: number;
+  deltaLabel: string;
+  positive: boolean | null;
+};
+
+function formatDeltaLabel(current: number, previous: number): { deltaLabel: string; positive: boolean | null } {
+  if (previous <= 0 && current <= 0) return { deltaLabel: "0%", positive: null };
+  if (previous <= 0) return { deltaLabel: `+${current}`, positive: true };
+  const pct = Math.round(((current - previous) / previous) * 100);
+  if (pct > 0) return { deltaLabel: `+${pct}%`, positive: true };
+  if (pct < 0) return { deltaLabel: `${pct}%`, positive: false };
+  return { deltaLabel: "0%", positive: null };
+}
+
+export function buildYoyRows(summary: WrappedSummary): WrappedYoyRow[] {
+  const prev = summary.previousYear;
+  const rows: Array<[string, number, number]> = [
+    ["Portfolio visits", summary.db.totalVisits, prev?.totalVisits ?? 0],
+    ["Unique visitors", summary.db.uniqueVisitors, prev?.uniqueVisitors ?? 0],
+    ["Total likes", summary.db.totalLikes, prev?.totalLikes ?? 0],
+    ["Shipped builds", summary.projects.length, prev?.projectCount ?? 0],
+  ];
+  return rows.map(([label, current, previous]) => {
+    const { deltaLabel, positive } = formatDeltaLabel(current, previous);
+    return { label, current, previous, deltaLabel, positive };
+  });
+}
+
+export function formatBusiestDate(isoDate: string): string {
+  const parsed = new Date(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+  return parsed.toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
 }

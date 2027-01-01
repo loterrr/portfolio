@@ -1,4 +1,9 @@
-import { WRAPPED_CARD_IDS, type WrappedCardId, type WrappedThemeId } from "./wrapped-types.ts";
+import {
+  WRAPPED_CARD_IDS,
+  type WrappedCardId,
+  type WrappedThemeId,
+  type WrappedTransitionKind,
+} from "./wrapped-types.ts";
 
 export type WrappedThemeTokens = {
   id: WrappedThemeId;
@@ -87,13 +92,31 @@ export const WRAPPED_THEMES: Record<WrappedThemeId, WrappedThemeTokens> = {
 export const WRAPPED_CHAPTER_TITLES: Record<WrappedCardId, string> = {
   cover: "Annual edition",
   code: "Code rhythm",
+  cadence: "Monthly cadence",
   repos: "Top repositories",
   stack: "Languages and stack",
+  spotlight: "Spotlight build",
   builds: "Shipped builds",
   reach: "Global reach",
+  yoy: "Year over year",
   likes: "Crowd favorite",
   persona: "Builder signature",
   summary: "Year colophon",
+};
+
+export const WRAPPED_TRANSITION_KIND: Record<WrappedCardId, WrappedTransitionKind> = {
+  cover: "slide",
+  code: "slide",
+  cadence: "curtain",
+  repos: "slide",
+  stack: "slide",
+  spotlight: "curtain",
+  builds: "slide",
+  reach: "slide",
+  yoy: "curtain",
+  likes: "depth",
+  persona: "depth",
+  summary: "depth",
 };
 
 export function isWrappedThemeId(value: string): value is WrappedThemeId {

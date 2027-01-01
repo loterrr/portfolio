@@ -10,33 +10,36 @@ import {
   getCardTimelineState,
 } from "../lib/wrapped-timeline.ts";
 
-test("wrapped timeline constants and boundaries map 9 cards over 27 seconds", () => {
-  assert.equal(CARD_DURATION_MS, 3000);
-  assert.equal(TOTAL_DURATION_MS, 27000);
+test("wrapped timeline constants and boundaries map 12 cards over 33.6 seconds", () => {
+  assert.equal(CARD_DURATION_MS, 2800);
+  assert.equal(TOTAL_DURATION_MS, 33600);
   assert.equal(TRANSITION_DURATION_MS, 460);
   assert.equal(ACTIVE_MOTION_END_MS, 1260);
 
   const start = getCardTimelineState(0);
   assert.equal(start.cardIndex, 0);
+  assert.equal(start.cardId, "cover");
   assert.equal(start.localTimeMs, 0);
   assert.equal(start.enterProgress, 0);
   assert.equal(start.transition, null);
 
-  const endCard0 = getCardTimelineState(2999);
+  const endCard0 = getCardTimelineState(2799);
   assert.equal(endCard0.cardIndex, 0);
-  assert.equal(endCard0.localTimeMs, 2999);
+  assert.equal(endCard0.localTimeMs, 2799);
   assert.equal(endCard0.enterProgress, 1);
   assert.equal(endCard0.isStaticHold, true);
 
-  const startCard1 = getCardTimelineState(3000);
+  const startCard1 = getCardTimelineState(2800);
   assert.equal(startCard1.cardIndex, 1);
+  assert.equal(startCard1.cardId, "code");
   assert.equal(startCard1.localTimeMs, 0);
 
-  const endDeck = getCardTimelineState(26999);
-  assert.equal(endDeck.cardIndex, 8);
+  const endDeck = getCardTimelineState(33599);
+  assert.equal(endDeck.cardIndex, 11);
+  assert.equal(endDeck.cardId, "summary");
 
-  const clamped = getCardTimelineState(35000);
-  assert.equal(clamped.cardIndex, 8);
+  const clamped = getCardTimelineState(40000);
+  assert.equal(clamped.cardIndex, 11);
   assert.equal(clamped.localTimeMs, CARD_DURATION_MS);
   assert.equal(clamped.barProgress, 1);
   assert.equal(clamped.countProgress, 1);
@@ -69,57 +72,72 @@ test("wrapped timeline easing and choreography channels increase monotonically a
   assert.equal(settled.isStaticHold, true);
 });
 
-test("wrapped timeline computes overlapping card transitions and optional GIF loop seam", () => {
-  const midTransition = getCardTimelineState(3230);
+test("wrapped timeline computes overlapping card transitions, kinds, and optional GIF loop seam", () => {
+  const midSlide = getCardTimelineState(3030);
   assert.deepEqual(
     {
-      from: midTransition.transition?.fromCardIndex,
-      to: midTransition.transition?.toCardIndex,
-      direction: midTransition.transition?.direction,
+      from: midSlide.transition?.fromCardIndex,
+      to: midSlide.transition?.toCardIndex,
+      direction: midSlide.transition?.direction,
+      kind: midSlide.transition?.kind,
     },
-    { from: 0, to: 1, direction: 1 },
+    { from: 0, to: 1, direction: 1, kind: "slide" },
   );
-  assert.equal(midTransition.transition?.rawProgress, 0.5);
-  assert.ok(midTransition.transition!.easedProgress > 0.5);
-  assert.equal(midTransition.isStaticHold, false);
+  assert.equal(midSlide.transition?.rawProgress, 0.5);
+  assert.ok(midSlide.transition!.easedProgress > 0.5);
+  assert.equal(midSlide.isStaticHold, false);
 
-  const afterTransition = getCardTimelineState(3460);
+  // Card 2 (cadence) uses curtain transition
+  const midCurtain = getCardTimelineState(2800 * 2 + 230);
+  assert.equal(midCurtain.cardId, "cadence");
+  assert.equal(midCurtain.transition?.kind, "curtain");
+
+  // Card 9 (likes) uses depth transition
+  const midDepth = getCardTimelineState(2800 * 9 + 230);
+  assert.equal(midDepth.cardId, "likes");
+  assert.equal(midDepth.transition?.kind, "depth");
+
+  const afterTransition = getCardTimelineState(3260);
   assert.equal(afterTransition.transition, null);
 
   // Video ends cleanly on Colophon (loopSeam: false)
-  const videoEnd = getCardTimelineState(26700, { loopSeam: false });
-  assert.equal(videoEnd.cardIndex, 8);
+  const videoEnd = getCardTimelineState(33300, { loopSeam: false });
+  assert.equal(videoEnd.cardIndex, 11);
   assert.equal(videoEnd.transition, null);
 
-  // GIF transitions smoothly from Card 09 back into Card 01 (loopSeam: true)
-  const gifSeamStart = getCardTimelineState(26540, { loopSeam: true });
-  assert.equal(gifSeamStart.transition?.fromCardIndex, 8);
+  // GIF transitions smoothly from Card 12 back into Card 01 (loopSeam: true)
+  const gifSeamStart = getCardTimelineState(33140, { loopSeam: true });
+  assert.equal(gifSeamStart.transition?.fromCardIndex, 11);
   assert.equal(gifSeamStart.transition?.toCardIndex, 0);
   assert.equal(gifSeamStart.transition?.rawProgress, 0);
 
-  const gifSeamLate = getCardTimelineState(26999, { loopSeam: true });
-  assert.equal(gifSeamLate.transition?.fromCardIndex, 8);
+  const gifSeamLate = getCardTimelineState(33599, { loopSeam: true });
+  assert.equal(gifSeamLate.transition?.fromCardIndex, 11);
   assert.equal(gifSeamLate.transition?.toCardIndex, 0);
   assert.ok(gifSeamLate.transition!.rawProgress > 0.99);
 });
 
-test("buildGifFrameSchedule totals exactly 27000ms across 599 frames with 50fps active motion", () => {
+test("buildGifFrameSchedule totals exactly 33600ms across 791 frames with 50fps active motion", () => {
   const schedule = buildGifFrameSchedule();
-  assert.equal(schedule.length, 599);
+  assert.equal(schedule.length, 791);
 
   const totalDuration = schedule.reduce((sum, frame) => sum + frame.delayMs, 0);
   assert.equal(totalDuration, TOTAL_DURATION_MS);
 
   const activeFrames = schedule.filter((frame) => !frame.isHoldFrame);
   const holdFrames = schedule.filter((frame) => frame.isHoldFrame);
-  assert.equal(holdFrames.length, 9);
+  assert.equal(holdFrames.length, 12);
   assert.ok(activeFrames.every((frame) => frame.delayMs === GIF_ACTIVE_DELAY_MS));
   assert.ok(schedule.every((frame) => frame.delayMs % 10 === 0));
 
-  // Verify seamless loop frames at the end of card 8
+  // Verify seamless loop frames at the end of card 11
   const lastFrame = schedule.at(-1)!;
-  assert.equal(lastFrame.cardIndex, 8);
+  assert.equal(lastFrame.cardIndex, 11);
   assert.equal(lastFrame.isHoldFrame, false);
-  assert.equal(lastFrame.elapsedMs, 26980);
+  assert.equal(lastFrame.elapsedMs, 33580);
   assert.equal(lastFrame.delayMs, 20);
+
+  // Verify custom subset deck scheduling
+  const customSchedule = buildGifFrameSchedule(["cover", "spotlight", "summary"]);
+  assert.equal(customSchedule.reduce((sum, f) => sum + f.delayMs, 0), 3 * CARD_DURATION_MS);
 });

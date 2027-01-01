@@ -226,7 +226,11 @@ export function toGithubYearStats(data: GithubYearGraphqlData, year: number): Wr
   const col = user.contributionsCollection;
   const rawWeeks = col.contributionCalendar.weeks;
   const flatDays = rawWeeks.flatMap((week) =>
-    week.contributionDays.map((day) => ({ date: day.date, count: day.contributionCount })),
+    week.contributionDays.map((day) => ({
+      date: day.date,
+      count: day.contributionCount,
+      weekday: day.weekday,
+    })),
   );
   const summary = summarizeContributions(
     rawWeeks.map((week) => ({
@@ -236,16 +240,44 @@ export function toGithubYearStats(data: GithubYearGraphqlData, year: number): Wr
   const max = flatDays.reduce((highest, day) => Math.max(highest, day.count), 0);
 
   const monthTotals = new Array<number>(12).fill(0);
+  const weekdayTotals = new Array<number>(7).fill(0);
+  let busiestDay: { date: string; count: number } | null = null;
+  let weekdaySum = 0;
+  let weekendSum = 0;
+
   for (const day of flatDays) {
+    const count = Math.max(0, day.count);
     const monthIndex = Number(day.date.slice(5, 7)) - 1;
     if (monthIndex >= 0 && monthIndex < 12) {
-      monthTotals[monthIndex] += Math.max(0, day.count);
+      monthTotals[monthIndex] += count;
+    }
+    if (day.weekday >= 0 && day.weekday < 7) {
+      weekdayTotals[day.weekday] += count;
+      if (day.weekday === 0 || day.weekday === 6) weekendSum += count;
+      else weekdaySum += count;
+    }
+    if (count > 0 && (!busiestDay || count > busiestDay.count)) {
+      busiestDay = { date: day.date, count };
     }
   }
   let peakMonthIdx = 0;
   for (let i = 1; i < 12; i++) {
     if (monthTotals[i] > monthTotals[peakMonthIdx]) peakMonthIdx = i;
   }
+
+  const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  let peakDayIdx = 0;
+  for (let i = 1; i < 7; i++) {
+    if (weekdayTotals[i] > weekdayTotals[peakDayIdx]) peakDayIdx = i;
+  }
+  const splitTotal = weekdaySum + weekendSum;
+  const weekdayPct = splitTotal > 0 ? Math.round((weekdaySum / splitTotal) * 100) : 0;
+  const weekendPct = splitTotal > 0 ? 100 - weekdayPct : 0;
+
+  const monthly = MONTH_NAMES.map((name, idx) => ({
+    month: name.slice(0, 3),
+    commits: monthTotals[idx],
+  }));
 
   const topRepositories = col.commitContributionsByRepository
     .filter((item) => !item.repository.isPrivate && item.contributions.totalCount > 0)
@@ -287,5 +319,12 @@ export function toGithubYearStats(data: GithubYearGraphqlData, year: number): Wr
     topRepositories,
     languages,
     heatmap: downsampleHeatmap(flatDays, max),
+    monthly,
+    busiestDay,
+    weekdaySplit: {
+      weekdayPct,
+      weekendPct,
+      peakDayName: summary.total > 0 ? dayNames[peakDayIdx] : "—",
+    },
   };
 }

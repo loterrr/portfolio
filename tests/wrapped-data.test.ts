@@ -3,6 +3,7 @@ import test from "node:test";
 import type { Project } from "../lib/portfolio.ts";
 import {
   buildWrappedSummary,
+  buildYoyRows,
   filterWrappedProjects,
   formatWatermarkLabel,
 } from "../lib/wrapped-data.ts";
@@ -50,8 +51,11 @@ test("WRAPPED_THEMES exposes all 5 calibrated themes with paper as default", () 
   assert.equal(WRAPPED_THEMES.cyanotype.bg, "#0b1628");
   assert.equal(isWrappedThemeId("paper"), true);
   assert.equal(isWrappedThemeId("terracotta"), false);
-  assert.equal(WRAPPED_CARD_IDS.length, 9);
+  assert.equal(WRAPPED_CARD_IDS.length, 12);
   assert.equal(isWrappedCardId("cover"), true);
+  assert.equal(isWrappedCardId("cadence"), true);
+  assert.equal(isWrappedCardId("spotlight"), true);
+  assert.equal(isWrappedCardId("yoy"), true);
   assert.equal(isWrappedCardId("unknown"), false);
 });
 
@@ -101,6 +105,9 @@ test("computeBuilderPersona follows deterministic priority rules and handles emp
     topRepositories: [],
     languages: [],
     heatmap: [],
+    monthly: [],
+    busiestDay: null,
+    weekdaySplit: { weekdayPct: 80, weekendPct: 20, peakDayName: "Wednesday" },
   };
   assert.equal(computeBuilderPersona([], githubStreak).title, "Steady daily shipper");
 
@@ -115,29 +122,52 @@ test("formatWatermarkLabel omits localhost and loopback hosts", () => {
   assert.equal(formatWatermarkLabel(new URL("http://localhost:3000")), "@loter");
 });
 
-test("buildWrappedSummary handles null github and zero db activity cleanly", () => {
+test("buildWrappedSummary handles null github, spotlight override, and YoY deltas cleanly", () => {
   const summary = buildWrappedSummary({
     year: 2026,
     includeUndated: false,
     includeDrafts: false,
-    catalog: [makeProject({ id: "tiny-farm", title: "Tiny Farm" })],
+    catalog: [
+      makeProject({ id: "tiny-farm", title: "Tiny Farm", published_at: "2026-12" }),
+      makeProject({ id: "isked", title: "iSked", published_at: "2026-08" }),
+      makeProject({ id: "old-proj", title: "Old", published_at: "2025-05" }),
+    ],
     github: null,
     db: {
       year: 2026,
-      totalVisits: 0,
-      uniqueVisitors: 0,
+      totalVisits: 150,
+      uniqueVisitors: 80,
       topLocations: [],
-      totalLikes: 0,
-      approvedComments: 0,
+      totalLikes: 30,
+      approvedComments: 4,
+      topProjects: [{ projectId: "tiny-farm", likes: 20 }],
+      featuredQuote: null,
+    },
+    previousDb: {
+      year: 2025,
+      totalVisits: 100,
+      uniqueVisitors: 50,
+      topLocations: [],
+      totalLikes: 20,
+      approvedComments: 2,
       topProjects: [],
       featuredQuote: null,
     },
+    spotlightProjectId: "isked",
     siteUrl: new URL("https://loter.dev"),
   });
 
   assert.equal(summary.year, 2026);
-  assert.equal(summary.projects.length, 1);
+  assert.equal(summary.projects.length, 2);
   assert.equal(summary.topBuild?.id, "tiny-farm");
+  assert.equal(summary.spotlightBuild?.id, "isked");
+  assert.equal(summary.previousYear?.totalVisits, 100);
+  assert.equal(summary.previousYear?.projectCount, 1);
   assert.equal(summary.watermark, "@loter · loter.dev");
   assert.equal(summary.github, null);
+
+  const yoy = buildYoyRows(summary);
+  assert.equal(yoy[0].deltaLabel, "+50%");
+  assert.equal(yoy[0].positive, true);
+  assert.equal(yoy[3].deltaLabel, "+100%");
 });

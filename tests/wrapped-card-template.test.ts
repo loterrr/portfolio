@@ -76,6 +76,7 @@ function makeSummary(withGithub: boolean): WrappedSummary {
       },
     ],
     topBuild: null,
+    spotlightBuild: null,
     topStack: ["TypeScript"],
     github: withGithub
       ? {
@@ -90,12 +91,28 @@ function makeSummary(withGithub: boolean): WrappedSummary {
             privateContributions: 120,
             activeDays: 190,
             longestStreak: 28,
-            peakMonth: "Aug",
+            peakMonth: "August",
           },
           publicRepositories: 19,
           topRepositories: [],
           languages: [],
           heatmap: Array.from({ length: 112 }, () => 1 as const),
+          monthly: [
+            { month: "Jan", commits: 40 },
+            { month: "Feb", commits: 60 },
+            { month: "Mar", commits: 80 },
+            { month: "Apr", commits: 100 },
+            { month: "May", commits: 90 },
+            { month: "Jun", commits: 110 },
+            { month: "Jul", commits: 120 },
+            { month: "Aug", commits: 210 },
+            { month: "Sep", commits: 130 },
+            { month: "Oct", commits: 110 },
+            { month: "Nov", commits: 94 },
+            { month: "Dec", commits: 90 },
+          ],
+          busiestDay: { date: "2026-08-14", count: 24 },
+          weekdaySplit: { weekdayPct: 78, weekendPct: 22, peakDayName: "Wednesday" },
         }
       : null,
     db: {
@@ -107,6 +124,14 @@ function makeSummary(withGithub: boolean): WrappedSummary {
       approvedComments: 4,
       topProjects: [],
       featuredQuote: null,
+    },
+    previousYear: {
+      year: 2025,
+      totalVisits: 3200,
+      uniqueVisitors: 250,
+      totalLikes: 10,
+      approvedComments: 2,
+      projectCount: 1,
     },
     persona: {
       title: "Full-Stack Builder",
@@ -200,4 +225,30 @@ test("renderWrappedCardElement renders redesigned cover cleanly without GitHub d
   assert.match(text, /LIKES/);
   assert.match(text, /20/);
   assert.doesNotMatch(text, /CONTRIBUTIONS/);
+});
+
+test("renderWrappedCardElement renders cadence, spotlight, and yoy cards", () => {
+  const summary = makeSummary(true);
+  summary.spotlightBuild = summary.projects[1];
+
+  const cadenceText = collectText(
+    renderWrappedCardElement(summary, "cadence", "paper", { avatarDataUri: null, projectImages: {} }),
+  ).join(" ");
+  assert.match(cadenceText, /PEAK SHIPPING MONTH/);
+  assert.match(cadenceText, /August/);
+  assert.match(cadenceText, /78\s*%\s*\/\s*22\s*%/);
+
+  const spotlightText = collectText(
+    renderWrappedCardElement(summary, "spotlight", "carbon", { avatarDataUri: null, projectImages: {} }),
+  ).join(" ");
+  assert.match(spotlightText, /MOBILE\s+·\s+SPOTLIGHT/);
+  assert.match(spotlightText, /iSked/);
+  assert.match(spotlightText, /PROJECT LIKES/);
+
+  const yoyText = collectText(
+    renderWrappedCardElement(summary, "yoy", "swiss", { avatarDataUri: null, projectImages: {} }),
+  ).join(" ");
+  assert.match(yoyText, /2025\s+→\s+2026/);
+  assert.match(yoyText, /\+77%/);
+  assert.match(yoyText, /Portfolio visits/);
 });

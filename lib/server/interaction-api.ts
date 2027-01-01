@@ -134,6 +134,33 @@ export function createInteractionApi(
     }
   }
 
+  async function buildWrappedSummaryForYear(
+    year: number,
+    options: { includeUndated: boolean; includeDrafts: boolean; spotlightProjectId?: string | null },
+  ) {
+    const db = await database();
+    if (!db.getWrappedAnalytics) {
+      throw new ApiError(503, "Wrapped analytics is unavailable.");
+    }
+    const getWrapped = db.getWrappedAnalytics;
+    const [dbStats, previousDb, github] = await Promise.all([
+      getWrapped(year),
+      Promise.resolve().then(() => getWrapped(year - 1)).catch(() => null),
+      fetchGithubYearStats(year).catch(() => null),
+    ]);
+    return buildWrappedSummary({
+      year,
+      includeUndated: options.includeUndated,
+      includeDrafts: options.includeDrafts,
+      catalog: portfolioProjects,
+      github,
+      db: dbStats,
+      previousDb,
+      spotlightProjectId: options.spotlightProjectId,
+      siteUrl: getSiteUrl(),
+    });
+  }
+
   async function buildWrappedSummaryForRequest(request: Request) {
     requireAdmin(request);
     const params = new URL(request.url).searchParams;
@@ -145,22 +172,15 @@ export function createInteractionApi(
     }
     const includeUndated = params.get("includeUndated") !== "false";
     const includeDrafts = params.get("includeDrafts") === "true";
-    const db = await database();
-    if (!db.getWrappedAnalytics) {
-      throw new ApiError(503, "Wrapped analytics is unavailable.");
-    }
-    const [dbStats, github] = await Promise.all([
-      db.getWrappedAnalytics(year),
-      fetchGithubYearStats(year).catch(() => null),
-    ]);
-    return buildWrappedSummary({
-      year,
-      includeUndated,
-      includeDrafts,
-      catalog: portfolioProjects,
-      github,
-      db: dbStats,
-      siteUrl: getSiteUrl(),
+    const spotlightProjectId = params.get("spotlight");
+    return buildWrappedSummaryForYear(year, { includeUndated, includeDrafts, spotlightProjectId });
+  }
+
+  async function buildPublicWrappedSummary(year: number) {
+    return buildWrappedSummaryForYear(year, {
+      includeUndated: true,
+      includeDrafts: false,
+      spotlightProjectId: null,
     });
   }
 
@@ -259,6 +279,7 @@ export function createInteractionApi(
       requireAdmin(request);
     },
     buildWrappedSummaryForRequest,
+    buildPublicWrappedSummary,
     getWrapped: endpoint(async (request) => json(await buildWrappedSummaryForRequest(request))),
   };
 }

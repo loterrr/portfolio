@@ -1,3 +1,4 @@
+import { buildYoyRows, formatBusiestDate } from "./wrapped-data.ts";
 import { WRAPPED_CHAPTER_TITLES, WRAPPED_THEMES, type WrappedThemeTokens } from "./wrapped-themes.ts";
 import {
   CARD_DURATION_MS,
@@ -7,7 +8,12 @@ import {
   getCardTimelineState,
   windowProgress,
 } from "./wrapped-timeline.ts";
-import { WRAPPED_CARD_IDS, type WrappedSummary, type WrappedThemeId } from "./wrapped-types.ts";
+import {
+  WRAPPED_CARD_IDS,
+  type WrappedCardId,
+  type WrappedSummary,
+  type WrappedThemeId,
+} from "./wrapped-types.ts";
 
 const numberFormat = new Intl.NumberFormat("en-US");
 
@@ -65,9 +71,10 @@ export async function preloadWrappedImages(
 ): Promise<Map<string, HTMLImageElement>> {
   const urls = new Set<string>();
   if (summary.profile.avatarUrl) urls.add(summary.profile.avatarUrl);
+  if (summary.spotlightBuild?.thumbnailUrl) urls.add(summary.spotlightBuild.thumbnailUrl);
   if (summary.topBuild?.thumbnailUrl) urls.add(summary.topBuild.thumbnailUrl);
   for (const project of summary.projects) {
-    if (project.thumbnailUrl && urls.size < 5) urls.add(project.thumbnailUrl);
+    if (project.thumbnailUrl && urls.size < 6) urls.add(project.thumbnailUrl);
   }
 
   const loaded = await Promise.all(
@@ -242,7 +249,10 @@ function drawFolioChrome(
   theme: WrappedThemeTokens,
   activeCardIndex: number,
   transition: ReturnType<typeof getCardTimelineState>["transition"],
+  deck: ReadonlyArray<WrappedCardId> = WRAPPED_CARD_IDS,
 ) {
+  const totalCount = String(deck.length).padStart(2, "0");
+
   // Header clipped slots for rolling index & chapter title handoff
   ctx.save();
   ctx.beginPath();
@@ -255,10 +265,10 @@ function drawFolioChrome(
 
   if (transition) {
     const p = transition.easedProgress;
-    const fromIdxLabel = `${String(transition.fromCardIndex + 1).padStart(2, "0")} / 09`;
-    const toIdxLabel = `${String(transition.toCardIndex + 1).padStart(2, "0")} / 09`;
-    const fromTitle = WRAPPED_CHAPTER_TITLES[WRAPPED_CARD_IDS[transition.fromCardIndex] ?? "cover"];
-    const toTitle = WRAPPED_CHAPTER_TITLES[WRAPPED_CARD_IDS[transition.toCardIndex] ?? "cover"];
+    const fromIdxLabel = `${String(transition.fromCardIndex + 1).padStart(2, "0")} / ${totalCount}`;
+    const toIdxLabel = `${String(transition.toCardIndex + 1).padStart(2, "0")} / ${totalCount}`;
+    const fromTitle = WRAPPED_CHAPTER_TITLES[deck[transition.fromCardIndex] ?? "cover"];
+    const toTitle = WRAPPED_CHAPTER_TITLES[deck[transition.toCardIndex] ?? "cover"];
 
     const outAlpha = Math.max(0, 1 - p * 1.45);
     const inAlpha = Math.min(1, p * 1.35);
@@ -300,8 +310,8 @@ function drawFolioChrome(
       inAlpha,
     );
   } else {
-    const cardId = WRAPPED_CARD_IDS[activeCardIndex] ?? "cover";
-    const idxLabel = `${String(activeCardIndex + 1).padStart(2, "0")} / 09`;
+    const cardId = deck[activeCardIndex] ?? "cover";
+    const idxLabel = `${String(activeCardIndex + 1).padStart(2, "0")} / ${totalCount}`;
     drawFolioSlotText(ctx, idxLabel, PAD_X, headerY, idxFont, theme.muted, "left");
     drawFolioSlotText(
       ctx,
@@ -339,21 +349,45 @@ function drawFolioChrome(
   ctx.fillText(yrStr, REF_W - PAD_X - ctx.measureText(yrStr).width, 1850);
 }
 
+function drawPrintCornerMarks(ctx: CanvasRenderingContext2D, theme: WrappedThemeTokens) {
+  ctx.save();
+  ctx.strokeStyle = theme.muted;
+  ctx.globalAlpha *= 0.24;
+  ctx.lineWidth = 2;
+  const tick = 18;
+  // Top-right & bottom-left subtle editorial registration ticks
+  ctx.beginPath();
+  ctx.moveTo(REF_W - PAD_X - tick, HEADER_RULE_Y + 36);
+  ctx.lineTo(REF_W - PAD_X, HEADER_RULE_Y + 36);
+  ctx.moveTo(REF_W - PAD_X, HEADER_RULE_Y + 36);
+  ctx.lineTo(REF_W - PAD_X, HEADER_RULE_Y + 36 + tick);
+
+  ctx.moveTo(PAD_X, FOOTER_RULE_Y - 36 - tick);
+  ctx.lineTo(PAD_X, FOOTER_RULE_Y - 36);
+  ctx.moveTo(PAD_X, FOOTER_RULE_Y - 36);
+  ctx.lineTo(PAD_X + tick, FOOTER_RULE_Y - 36);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawCardBody(
   ctx: CanvasRenderingContext2D,
   summary: WrappedSummary,
   theme: WrappedThemeTokens,
-  cardIndex: number,
+  cardId: WrappedCardId,
   localTimeMs: number,
   images: Map<string, HTMLImageElement>,
 ) {
-  const cardId = WRAPPED_CARD_IDS[cardIndex] ?? "cover";
   const t = Math.max(0, Math.min(CARD_DURATION_MS, localTimeMs));
   const gh = summary.github;
   const db = summary.db;
   const topBuild = summary.topBuild;
+  const spotlight = summary.spotlightBuild ?? topBuild;
 
   ctx.textBaseline = "alphabetic";
+  if (cardId !== "cover") {
+    drawPrintCornerMarks(ctx, theme);
+  }
 
   if (cardId === "cover") {
     // Non-blank Frame 0: backdrop, monumental year, and creator card stay legible at t=0
@@ -657,6 +691,106 @@ function drawCardBody(
         ctx.restore();
       });
     }
+  } else if (cardId === "cadence") {
+    if (!gh) {
+      const headP = windowProgress(t, 40, 480, easeOutQuart);
+      ctx.fillStyle = theme.ink;
+      ctx.font = '400 76px "Bodoni Moda", Georgia, serif';
+      wrapTextLines(ctx, "Monthly cadence unavailable", CONTENT_W, 2).forEach((line, i) =>
+        drawMaskedTextLine(ctx, line, PAD_X, 820 + i * 88, 76, headP),
+      );
+    } else {
+      const months = gh.monthly ?? [];
+      const peakCommits = Math.max(1, ...months.map((m) => m.commits));
+      const peakMonthEntry = months.reduce(
+        (best, item) => (item.commits > best.commits ? item : best),
+        months[0] ?? { month: "—", commits: 0 },
+      );
+
+      const eyebrowP = windowProgress(t, 30, 380, easeOutCubic);
+      ctx.save();
+      ctx.globalAlpha *= eyebrowP;
+      ctx.fillStyle = theme.muted;
+      ctx.font = '400 24px "JetBrains Mono", monospace';
+      ctx.fillText("PEAK SHIPPING MONTH", PAD_X, 270 + (1 - eyebrowP) * 10);
+      ctx.restore();
+
+      ctx.fillStyle = theme.ink;
+      ctx.font = '400 108px "Bodoni Moda", Georgia, serif';
+      drawMaskedTextLine(ctx, gh.contributions.peakMonth, PAD_X, 392, 108, windowProgress(t, 50, 460, easeOutQuart), {
+        riseMultiplier: 0.34,
+      });
+
+      const leadP = windowProgress(t, 140, 420, easeOutCubic);
+      ctx.save();
+      ctx.globalAlpha *= leadP;
+      ctx.fillStyle = theme.secondary;
+      ctx.font = '400 32px "Jost", sans-serif';
+      ctx.fillText(
+        `${numberFormat.format(peakMonthEntry.commits)} contributions · ${gh.weekdaySplit.peakDayName}s hit hardest`,
+        PAD_X,
+        452 + (1 - leadP) * 12,
+      );
+      ctx.restore();
+
+      // 12-month vertical bar chart
+      const chartX = PAD_X;
+      const chartBaseY = 1220;
+      const chartMaxH = 540;
+      const colGap = 14;
+      const barW = Math.floor((CONTENT_W - colGap * 11) / 12);
+
+      drawAnimatedRule(ctx, PAD_X, chartBaseY, CONTENT_W, theme.line, windowProgress(t, 160, 420, easeOutQuart));
+
+      months.forEach((m, idx) => {
+        const barP = windowProgress(t, 180 + idx * 35, 520, easeOutExpo);
+        const isPeak = m.commits > 0 && m.commits === peakMonthEntry.commits;
+        const x = chartX + idx * (barW + colGap);
+        const targetH = m.commits > 0 ? Math.max(24, Math.round((m.commits / peakCommits) * chartMaxH)) : 8;
+        const h = Math.max(4, targetH * barP);
+
+        ctx.save();
+        ctx.fillStyle = isPeak ? theme.accent : m.commits > 0 ? theme.ink : theme.line;
+        ctx.globalAlpha *= isPeak ? 1 : m.commits > 0 ? 0.78 : 0.6;
+        ctx.beginPath();
+        ctx.roundRect(x, chartBaseY - h - 10, barW, h, [8, 8, 2, 2]);
+        ctx.fill();
+
+        ctx.globalAlpha = windowProgress(t, 220 + idx * 25, 340, easeOutCubic);
+        ctx.fillStyle = isPeak ? theme.accent : theme.muted;
+        ctx.font = '400 22px "JetBrains Mono", monospace';
+        const lbl = m.month.slice(0, 1).toUpperCase();
+        const lw = ctx.measureText(lbl).width;
+        ctx.fillText(lbl, x + (barW - lw) / 2, chartBaseY + 42);
+        ctx.restore();
+      });
+
+      const footRuleP = windowProgress(t, 440, 440, easeOutQuart);
+      drawAnimatedRule(ctx, PAD_X, 1495, CONTENT_W, theme.line, footRuleP);
+
+      const busiestLabel = gh.busiestDay
+        ? `${formatBusiestDate(gh.busiestDay.date)} (${gh.busiestDay.count})`
+        : "—";
+      const cadenceStats: Array<[string, string]> = [
+        ["BUSIEST DAY", busiestLabel],
+        ["WEEKDAY / WEEKEND", `${gh.weekdaySplit.weekdayPct}% / ${gh.weekdaySplit.weekendPct}%`],
+      ];
+      cadenceStats.forEach(([label, val], idx) => {
+        const sp = windowProgress(t, 520 + idx * 90, 400, easeOutCubic);
+        if (sp <= 0.01) return;
+        const x = PAD_X + idx * (CONTENT_W / 2 + 12);
+        ctx.save();
+        ctx.globalAlpha *= sp;
+        ctx.translate(0, (1 - sp) * 14);
+        ctx.fillStyle = theme.muted;
+        ctx.font = '400 24px "JetBrains Mono", monospace';
+        ctx.fillText(label, x, 1564);
+        ctx.fillStyle = theme.ink;
+        ctx.font = '400 44px "Bodoni Moda", Georgia, serif';
+        ctx.fillText(val, x, 1626);
+        ctx.restore();
+      });
+    }
   } else if (cardId === "repos") {
     const leadP = windowProgress(t, 160, 420, easeOutCubic);
     ctx.fillStyle = theme.ink;
@@ -784,6 +918,85 @@ function drawCardBody(
     ctx.font = '400 28px "Jost", sans-serif';
     ctx.fillText(summary.topStack.join(" · ") || "TypeScript · React · Next.js", PAD_X, 1660 + (1 - footTextP) * 10);
     ctx.restore();
+  } else if (cardId === "spotlight") {
+    if (!spotlight) {
+      const headP = windowProgress(t, 40, 480, easeOutQuart);
+      ctx.fillStyle = theme.ink;
+      ctx.font = '400 76px "Bodoni Moda", Georgia, serif';
+      wrapTextLines(ctx, "No spotlight project matched", CONTENT_W, 2).forEach((line, i) =>
+        drawMaskedTextLine(ctx, line, PAD_X, 820 + i * 88, 76, headP),
+      );
+    } else {
+      const eyebrowP = windowProgress(t, 40, 380, easeOutCubic);
+      ctx.save();
+      ctx.globalAlpha *= eyebrowP;
+      ctx.fillStyle = theme.accent;
+      ctx.font = '400 24px "JetBrains Mono", monospace';
+      ctx.fillText(`${spotlight.category.toUpperCase()} · SPOTLIGHT`, PAD_X, 260 + (1 - eyebrowP) * 10);
+      ctx.restore();
+
+      const heroImg = spotlight.thumbnailUrl ? images.get(spotlight.thumbnailUrl) : undefined;
+      if (heroImg) {
+        drawAnimatedCoverImage(
+          ctx,
+          heroImg,
+          PAD_X,
+          310,
+          CONTENT_W,
+          560,
+          20,
+          theme.border,
+          windowProgress(t, 90, 560, easeOutCubic),
+          1.04,
+        );
+      }
+
+      const titleY = heroImg ? 985 : 540;
+      ctx.fillStyle = theme.ink;
+      ctx.font = '400 84px "Bodoni Moda", Georgia, serif';
+      const titleLines = wrapTextLines(ctx, spotlight.title, CONTENT_W, 2);
+      titleLines.forEach((line, i) => {
+        drawMaskedTextLine(ctx, line, PAD_X, titleY + i * 92, 84, windowProgress(t, 180 + i * 70, 460, easeOutQuart));
+      });
+
+      const stackLineY = titleY + titleLines.length * 92 + 12;
+      const stackText = spotlight.techStack.slice(0, 4).join(" · ") || "Portfolio Build";
+      const stackP = windowProgress(t, 300, 400, easeOutCubic);
+      ctx.save();
+      ctx.globalAlpha *= stackP;
+      ctx.fillStyle = theme.secondary;
+      ctx.font = '400 30px "Jost", sans-serif';
+      ctx.fillText(stackText, PAD_X, stackLineY + (1 - stackP) * 12);
+      ctx.restore();
+
+      drawAnimatedRule(ctx, PAD_X, 1495, CONTENT_W, theme.line, windowProgress(t, 360, 440, easeOutQuart));
+
+      const likesCount = Math.round(spotlight.likes * windowProgress(t, 400, 620, easeOutQuart));
+      const statP = windowProgress(t, 420, 400, easeOutCubic);
+      if (statP > 0.01) {
+        ctx.save();
+        ctx.globalAlpha *= statP;
+        ctx.translate(0, (1 - statP) * 12);
+        ctx.fillStyle = theme.ink;
+        ctx.font = '400 64px "Bodoni Moda", Georgia, serif';
+        ctx.fillText(numberFormat.format(likesCount), PAD_X, 1590);
+        ctx.fillStyle = theme.muted;
+        ctx.font = '400 24px "JetBrains Mono", monospace';
+        ctx.fillText("PROJECT LIKES", PAD_X, 1638);
+
+        const rightLabel = spotlight.featured ? "FEATURED" : "PUBLISHED";
+        ctx.fillStyle = theme.ink;
+        ctx.font = '400 40px "Bodoni Moda", Georgia, serif';
+        const statusVal = spotlight.publishedAt ? spotlight.publishedAt.slice(0, 4) : String(summary.year);
+        const sw = ctx.measureText(statusVal).width;
+        ctx.fillText(statusVal, REF_W - PAD_X - sw, 1590);
+        ctx.fillStyle = theme.muted;
+        ctx.font = '400 24px "JetBrains Mono", monospace';
+        const rw = ctx.measureText(rightLabel).width;
+        ctx.fillText(rightLabel, REF_W - PAD_X - rw, 1638);
+        ctx.restore();
+      }
+    }
   } else if (cardId === "builds") {
     const heroP = windowProgress(t, 40, 480, easeOutQuart);
     const countP = windowProgress(t, 60, 680, easeOutQuart);
@@ -884,6 +1097,72 @@ function drawCardBody(
         ctx.fill();
       }
       ctx.restore();
+    });
+  } else if (cardId === "yoy") {
+    const prevYear = summary.previousYear?.year ?? summary.year - 1;
+    const yoyRows = buildYoyRows(summary);
+    const leadRow = yoyRows[0];
+
+    const eyebrowP = windowProgress(t, 40, 380, easeOutCubic);
+    ctx.save();
+    ctx.globalAlpha *= eyebrowP;
+    ctx.fillStyle = theme.muted;
+    ctx.font = '400 24px "JetBrains Mono", monospace';
+    ctx.fillText(`${prevYear}  →  ${summary.year}`, PAD_X, 270 + (1 - eyebrowP) * 10);
+    ctx.restore();
+
+    const headlineText = leadRow
+      ? `${leadRow.deltaLabel} ${leadRow.label.toLowerCase()}`
+      : `${summary.year} vs ${prevYear}`;
+    ctx.fillStyle = theme.ink;
+    ctx.font = '400 84px "Bodoni Moda", Georgia, serif';
+    wrapTextLines(ctx, headlineText, CONTENT_W, 2).forEach((line, i) => {
+      drawMaskedTextLine(ctx, line, PAD_X, 385 + i * 92, 84, windowProgress(t, 70 + i * 65, 460, easeOutQuart));
+    });
+
+    const leadP = windowProgress(t, 160, 400, easeOutCubic);
+    ctx.save();
+    ctx.globalAlpha *= leadP;
+    ctx.fillStyle = theme.secondary;
+    ctx.font = '400 30px "Jost", sans-serif';
+    ctx.fillText("Portfolio growth compared against last year", PAD_X, 560 + (1 - leadP) * 12);
+    ctx.restore();
+
+    yoyRows.forEach((row, idx) => {
+      const rowP = windowProgress(t, 240 + idx * 95, 420, easeOutCubic);
+      const y = 840 + idx * 195;
+      ctx.save();
+      ctx.globalAlpha *= rowP;
+      ctx.translate(0, (1 - rowP) * 16);
+
+      ctx.fillStyle = theme.secondary;
+      ctx.font = '400 30px "Jost", sans-serif';
+      ctx.fillText(row.label, PAD_X, y);
+
+      ctx.fillStyle = theme.muted;
+      ctx.font = '400 24px "JetBrains Mono", monospace';
+      ctx.fillText(
+        `${numberFormat.format(row.previous)} → ${numberFormat.format(row.current)}`,
+        PAD_X,
+        y + 42,
+      );
+
+      ctx.fillStyle = row.positive ? theme.accent : theme.ink;
+      ctx.font = '400 54px "Bodoni Moda", Georgia, serif';
+      const dw = ctx.measureText(row.deltaLabel).width;
+      ctx.fillText(row.deltaLabel, REF_W - PAD_X - dw, y + 26);
+      ctx.restore();
+
+      if (idx < yoyRows.length - 1) {
+        drawAnimatedRule(
+          ctx,
+          PAD_X,
+          y + 84,
+          CONTENT_W,
+          theme.line,
+          windowProgress(t, 270 + idx * 95, 420, easeOutQuart),
+        );
+      }
     });
   } else if (cardId === "likes") {
     const hero = topBuild?.thumbnailUrl ? images.get(topBuild.thumbnailUrl) : undefined;
@@ -1028,10 +1307,11 @@ export function renderWrappedTimelineFrame(
   width: number,
   height: number,
   images: Map<string, HTMLImageElement>,
-  options: { loopSeam?: boolean } = {},
+  options: { loopSeam?: boolean; cardIds?: ReadonlyArray<WrappedCardId> } = {},
 ): void {
+  const deck = options.cardIds && options.cardIds.length > 0 ? options.cardIds : WRAPPED_CARD_IDS;
   const theme = WRAPPED_THEMES[themeId];
-  const timeline = getCardTimelineState(elapsedMs, options);
+  const timeline = getCardTimelineState(elapsedMs, { ...options, cardIds: deck });
 
   ctx.save();
   ctx.scale(width / REF_W, height / REF_H);
@@ -1047,48 +1327,103 @@ export function renderWrappedTimelineFrame(
   ctx.clip();
 
   if (timeline.transition) {
-    const { fromCardIndex, toCardIndex, easedProgress: p } = timeline.transition;
-    const isLoopSeam = toCardIndex === 0 && fromCardIndex === WRAPPED_CARD_IDS.length - 1;
-
-    // Outgoing chapter recedes slightly to the left
-    ctx.save();
-    const outScale = 1 - 0.035 * p;
-    const outAlpha = Math.max(0, 1 - p * 1.15);
-    const outTx = -120 * p;
-    ctx.globalAlpha = outAlpha;
-    ctx.translate(REF_W / 2 + outTx, REF_H / 2);
-    ctx.scale(outScale, outScale);
-    ctx.translate(-REF_W / 2, -REF_H / 2);
-    drawCardBody(ctx, summary, theme, fromCardIndex, CARD_DURATION_MS, images);
-    ctx.restore();
-
-    // Incoming sheet slides across with a subtle leading editorial hairline
-    const incomingTx = (1 - p) * REF_W;
-    ctx.save();
-    ctx.translate(incomingTx, 0);
-
-    ctx.fillStyle = theme.bg;
-    ctx.fillRect(0, HEADER_RULE_Y + 2, REF_W, FOOTER_RULE_Y - HEADER_RULE_Y - 4);
-
-    ctx.strokeStyle = theme.line;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(0, HEADER_RULE_Y + 2);
-    ctx.lineTo(0, FOOTER_RULE_Y - 2);
-    ctx.stroke();
-
-    ctx.globalAlpha = 0.25 + 0.75 * Math.min(1, p * 1.45);
+    const { fromCardIndex, toCardIndex, easedProgress: p, kind } = timeline.transition;
+    const fromCardId = deck[fromCardIndex] ?? "cover";
+    const toCardId = deck[toCardIndex] ?? "cover";
+    const isLoopSeam = toCardIndex === 0 && fromCardIndex === deck.length - 1;
     const incomingLocalMs = isLoopSeam ? 0 : timeline.localTimeMs;
-    drawCardBody(ctx, summary, theme, toCardIndex, incomingLocalMs, images);
-    ctx.restore();
+
+    if (kind === "curtain") {
+      // Outgoing chapter recedes slightly upward
+      ctx.save();
+      const outScale = 1 - 0.025 * p;
+      const outAlpha = Math.max(0, 1 - p * 1.15);
+      const outTy = -60 * p;
+      ctx.globalAlpha = outAlpha;
+      ctx.translate(REF_W / 2, REF_H / 2 + outTy);
+      ctx.scale(outScale, outScale);
+      ctx.translate(-REF_W / 2, -REF_H / 2);
+      drawCardBody(ctx, summary, theme, fromCardId, CARD_DURATION_MS, images);
+      ctx.restore();
+
+      // Incoming curtain rises cleanly from bottom edge
+      const incomingTy = (1 - p) * (FOOTER_RULE_Y - HEADER_RULE_Y);
+      ctx.save();
+      ctx.translate(0, incomingTy);
+
+      ctx.fillStyle = theme.bg;
+      ctx.fillRect(0, HEADER_RULE_Y + 2, REF_W, FOOTER_RULE_Y - HEADER_RULE_Y - 4);
+
+      ctx.strokeStyle = theme.line;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, HEADER_RULE_Y + 2);
+      ctx.lineTo(REF_W, HEADER_RULE_Y + 2);
+      ctx.stroke();
+
+      ctx.globalAlpha = 0.35 + 0.65 * Math.min(1, p * 1.4);
+      drawCardBody(ctx, summary, theme, toCardId, incomingLocalMs, images);
+      ctx.restore();
+    } else if (kind === "depth") {
+      // Outgoing card gently settles back into depth
+      ctx.save();
+      const outScale = 1 - 0.04 * p;
+      ctx.globalAlpha = Math.max(0, 1 - p * 1.35);
+      ctx.translate(REF_W / 2, REF_H / 2);
+      ctx.scale(outScale, outScale);
+      ctx.translate(-REF_W / 2, -REF_H / 2);
+      drawCardBody(ctx, summary, theme, fromCardId, CARD_DURATION_MS, images);
+      ctx.restore();
+
+      // Incoming card emerges forward with editorial crispness
+      ctx.save();
+      const inScale = 0.96 + 0.04 * p;
+      ctx.globalAlpha = Math.min(1, p * 1.25);
+      ctx.translate(REF_W / 2, REF_H / 2);
+      ctx.scale(inScale, inScale);
+      ctx.translate(-REF_W / 2, -REF_H / 2);
+      drawCardBody(ctx, summary, theme, toCardId, incomingLocalMs, images);
+      ctx.restore();
+    } else {
+      // Outgoing chapter recedes slightly to the left
+      ctx.save();
+      const outScale = 1 - 0.035 * p;
+      const outAlpha = Math.max(0, 1 - p * 1.15);
+      const outTx = -120 * p;
+      ctx.globalAlpha = outAlpha;
+      ctx.translate(REF_W / 2 + outTx, REF_H / 2);
+      ctx.scale(outScale, outScale);
+      ctx.translate(-REF_W / 2, -REF_H / 2);
+      drawCardBody(ctx, summary, theme, fromCardId, CARD_DURATION_MS, images);
+      ctx.restore();
+
+      // Incoming sheet slides across with a subtle leading editorial hairline
+      const incomingTx = (1 - p) * REF_W;
+      ctx.save();
+      ctx.translate(incomingTx, 0);
+
+      ctx.fillStyle = theme.bg;
+      ctx.fillRect(0, HEADER_RULE_Y + 2, REF_W, FOOTER_RULE_Y - HEADER_RULE_Y - 4);
+
+      ctx.strokeStyle = theme.line;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, HEADER_RULE_Y + 2);
+      ctx.lineTo(0, FOOTER_RULE_Y - 2);
+      ctx.stroke();
+
+      ctx.globalAlpha = 0.25 + 0.75 * Math.min(1, p * 1.45);
+      drawCardBody(ctx, summary, theme, toCardId, incomingLocalMs, images);
+      ctx.restore();
+    }
   } else {
-    drawCardBody(ctx, summary, theme, timeline.cardIndex, timeline.localTimeMs, images);
+    drawCardBody(ctx, summary, theme, timeline.cardId, timeline.localTimeMs, images);
   }
 
   ctx.restore();
 
   // Draw anchored folio header/footer on top of stage transitions
-  drawFolioChrome(ctx, summary, theme, timeline.cardIndex, timeline.transition);
+  drawFolioChrome(ctx, summary, theme, timeline.cardIndex, timeline.transition, deck);
 
   ctx.restore();
 }
@@ -1103,8 +1438,10 @@ export function renderWrappedFrame(
   width: number,
   height: number,
   images: Map<string, HTMLImageElement>,
+  cardIds: ReadonlyArray<WrappedCardId> = WRAPPED_CARD_IDS,
 ): void {
-  const clampedCard = Math.max(0, Math.min(WRAPPED_CARD_IDS.length - 1, cardIndex));
+  const deck = cardIds.length > 0 ? cardIds : WRAPPED_CARD_IDS;
+  const clampedCard = Math.max(0, Math.min(deck.length - 1, cardIndex));
   const clampedLocal = Math.max(0, Math.min(CARD_DURATION_MS, localTimeMs));
   renderWrappedTimelineFrame(
     ctx,
@@ -1114,6 +1451,6 @@ export function renderWrappedFrame(
     width,
     height,
     images,
-    { loopSeam: false },
+    { loopSeam: false, cardIds: deck },
   );
 }

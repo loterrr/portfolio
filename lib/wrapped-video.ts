@@ -1,6 +1,6 @@
 import { ensureWrappedCanvasFonts, preloadWrappedImages, renderWrappedTimelineFrame } from "./wrapped-canvas.ts";
-import { CARD_DURATION_MS, TOTAL_DURATION_MS, VIDEO_FPS } from "./wrapped-timeline.ts";
-import { WRAPPED_CARD_IDS, type WrappedSummary, type WrappedThemeId } from "./wrapped-types.ts";
+import { CARD_DURATION_MS, VIDEO_FPS, getTotalDurationMs } from "./wrapped-timeline.ts";
+import { WRAPPED_CARD_IDS, type WrappedCardId, type WrappedSummary, type WrappedThemeId } from "./wrapped-types.ts";
 
 export type WrappedVideoEngine = "webcodecs" | "mediarecorder";
 
@@ -51,12 +51,15 @@ async function exportWithWebCodecs(
   images: Map<string, HTMLImageElement>,
   options: {
     signal?: AbortSignal;
+    cardIds?: ReadonlyArray<WrappedCardId>;
     onProgress?: (cardIndex: number, pct: number) => void;
     onMode?: (engine: WrappedVideoEngine) => void;
   },
 ): Promise<WrappedVideoResult | null> {
   if (typeof VideoEncoder === "undefined") return null;
 
+  const cardIds = options.cardIds && options.cardIds.length > 0 ? options.cardIds : WRAPPED_CARD_IDS;
+  const totalDurationMs = getTotalDurationMs(cardIds.length);
   const width = canvas.width;
   const height = canvas.height;
   const bitrate = 10_000_000;
@@ -95,9 +98,9 @@ async function exportWithWebCodecs(
   });
   output.addVideoTrack(videoSource, { frameRate: VIDEO_FPS });
 
-  const totalFrames = Math.round((TOTAL_DURATION_MS / 1000) * VIDEO_FPS);
+  const totalFrames = Math.round((totalDurationMs / 1000) * VIDEO_FPS);
   const frameDurationSec = 1 / VIDEO_FPS;
-  const lastCardIndex = WRAPPED_CARD_IDS.length - 1;
+  const lastCardIndex = cardIds.length - 1;
 
   await output.start();
 
@@ -111,6 +114,7 @@ async function exportWithWebCodecs(
       const elapsedMs = (i / VIDEO_FPS) * 1000;
       renderWrappedTimelineFrame(ctx, summary, themeId, elapsedMs, width, height, images, {
         loopSeam: false,
+        cardIds,
       });
       await videoSource.add(i * frameDurationSec, frameDurationSec);
 
@@ -152,19 +156,23 @@ function exportWithMediaRecorder(
   images: Map<string, HTMLImageElement>,
   options: {
     signal?: AbortSignal;
+    cardIds?: ReadonlyArray<WrappedCardId>;
     onProgress?: (cardIndex: number, pct: number) => void;
     onMode?: (engine: WrappedVideoEngine) => void;
   },
 ): Promise<WrappedVideoResult> {
   options.onMode?.("mediarecorder");
+  const cardIds = options.cardIds && options.cardIds.length > 0 ? options.cardIds : WRAPPED_CARD_IDS;
+  const totalDurationMs = getTotalDurationMs(cardIds.length);
   const { mimeType, extension } = pickRecorderMimeType();
   const width = canvas.width;
   const height = canvas.height;
-  const lastCardIndex = WRAPPED_CARD_IDS.length - 1;
+  const lastCardIndex = cardIds.length - 1;
 
-  // Draw frame 0 before recording starts so the stream opens with Cover
+  // Draw frame 0 before recording starts so the stream opens with first card
   renderWrappedTimelineFrame(ctx, summary, themeId, 0, width, height, images, {
     loopSeam: false,
+    cardIds,
   });
 
   const stream = canvas.captureStream(VIDEO_FPS);
@@ -221,14 +229,15 @@ function exportWithMediaRecorder(
 
     const tick = (now: number) => {
       if (options.signal?.aborted) return;
-      const elapsed = Math.min(TOTAL_DURATION_MS, now - start);
+      const elapsed = Math.min(totalDurationMs, now - start);
       renderWrappedTimelineFrame(ctx, summary, themeId, elapsed, width, height, images, {
         loopSeam: false,
+        cardIds,
       });
       const cardIndex = Math.min(lastCardIndex, Math.floor(elapsed / CARD_DURATION_MS));
-      options.onProgress?.(cardIndex, Math.min(100, Math.round((elapsed / TOTAL_DURATION_MS) * 100)));
+      options.onProgress?.(cardIndex, Math.min(100, Math.round((elapsed / totalDurationMs) * 100)));
 
-      if (elapsed >= TOTAL_DURATION_MS) {
+      if (elapsed >= totalDurationMs) {
         if (recorder.state !== "inactive") recorder.stop();
         return;
       }
@@ -244,6 +253,7 @@ export async function exportWrappedVideo(
   themeId: WrappedThemeId,
   options: {
     signal?: AbortSignal;
+    cardIds?: ReadonlyArray<WrappedCardId>;
     onProgress?: (cardIndex: number, pct: number) => void;
     onMode?: (engine: WrappedVideoEngine) => void;
   } = {},

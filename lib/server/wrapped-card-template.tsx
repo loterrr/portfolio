@@ -1,3 +1,4 @@
+import { buildYoyRows, formatBusiestDate } from "../wrapped-data.ts";
 import { WRAPPED_CHAPTER_TITLES, WRAPPED_THEMES } from "../wrapped-themes.ts";
 import {
   WRAPPED_CARD_IDS,
@@ -21,7 +22,7 @@ export function renderWrappedCardElement(
 ) {
   const theme = WRAPPED_THEMES[themeId];
   const cardIndex = WRAPPED_CARD_IDS.indexOf(cardId);
-  const indexLabel = `${String(cardIndex + 1).padStart(2, "0")} / 09`;
+  const indexLabel = `${String(cardIndex + 1).padStart(2, "0")} / ${String(WRAPPED_CARD_IDS.length).padStart(2, "0")}`;
   const chapterTitle = WRAPPED_CHAPTER_TITLES[cardId];
 
   const baseFrameStyle = {
@@ -42,6 +43,7 @@ export function renderWrappedCardElement(
     const gh = summary.github;
     const db = summary.db;
     const topBuild = summary.topBuild;
+    const spotlight = summary.spotlightBuild ?? topBuild;
 
     switch (cardId) {
       case "cover": {
@@ -274,6 +276,111 @@ export function renderWrappedCardElement(
         );
       }
 
+      case "cadence": {
+        if (!gh) {
+          return (
+            <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", flex: 1, gap: "24px" }}>
+              <div style={{ fontFamily: "Bodoni Moda", fontSize: 80, lineHeight: 1.08, color: theme.ink }}>
+                Monthly cadence unavailable
+              </div>
+              <div style={{ fontSize: 32, color: theme.secondary }}>
+                Configure GITHUB_TOKEN to include monthly commit rhythm
+              </div>
+            </div>
+          );
+        }
+        const months = gh.monthly ?? [];
+        const peakCommits = Math.max(1, ...months.map((m) => m.commits));
+        const peakMonthEntry = months.reduce(
+          (best, item) => (item.commits > best.commits ? item : best),
+          months[0] ?? { month: "—", commits: 0 },
+        );
+        const busiestLabel = gh.busiestDay
+          ? `${formatBusiestDate(gh.busiestDay.date)} (${gh.busiestDay.count})`
+          : "—";
+        return (
+          <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", flex: 1, padding: "40px 0" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <div style={{ fontFamily: "JetBrains Mono", fontSize: 24, letterSpacing: "0.08em", color: theme.muted }}>
+                PEAK SHIPPING MONTH
+              </div>
+              <div style={{ fontFamily: "Bodoni Moda", fontSize: 112, lineHeight: 0.96, color: theme.ink }}>
+                {gh.contributions.peakMonth}
+              </div>
+              <div style={{ fontSize: 32, color: theme.secondary }}>
+                {`${numberFormat.format(peakMonthEntry.commits)} contributions · ${gh.weekdaySplit.peakDayName}s hit hardest`}
+              </div>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "flex-end",
+                  gap: "14px",
+                  height: 540,
+                  paddingBottom: "12px",
+                  borderBottom: `2px solid ${theme.line}`,
+                }}
+              >
+                {months.map((m) => {
+                  const isPeak = m.commits > 0 && m.commits === peakMonthEntry.commits;
+                  const barH = m.commits > 0 ? Math.max(24, Math.round((m.commits / peakCommits) * 510)) : 8;
+                  return (
+                    <div
+                      key={m.month}
+                      style={{
+                        flex: 1,
+                        height: barH,
+                        borderRadius: "8px 8px 2px 2px",
+                        backgroundColor: isPeak ? theme.accent : m.commits > 0 ? theme.ink : theme.line,
+                        opacity: isPeak ? 1 : m.commits > 0 ? 0.78 : 0.6,
+                      }}
+                    />
+                  );
+                })}
+              </div>
+              <div style={{ display: "flex", gap: "14px" }}>
+                {months.map((m) => {
+                  const isPeak = m.commits > 0 && m.commits === peakMonthEntry.commits;
+                  return (
+                    <span
+                      key={m.month}
+                      style={{
+                        flex: 1,
+                        textAlign: "center",
+                        fontFamily: "JetBrains Mono",
+                        fontSize: 22,
+                        color: isPeak ? theme.accent : theme.muted,
+                      }}
+                    >
+                      {m.month.slice(0, 1).toUpperCase()}
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div style={{ display: "flex", borderTop: `2px solid ${theme.line}`, paddingTop: "32px", gap: "24px" }}>
+              <div style={{ display: "flex", flexDirection: "column", flex: 1, gap: "8px" }}>
+                <span style={{ fontFamily: "JetBrains Mono", fontSize: 24, letterSpacing: "0.08em", color: theme.muted }}>
+                  BUSIEST DAY
+                </span>
+                <span style={{ fontFamily: "Bodoni Moda", fontSize: 44, color: theme.ink }}>{busiestLabel}</span>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", flex: 1, gap: "8px" }}>
+                <span style={{ fontFamily: "JetBrains Mono", fontSize: 24, letterSpacing: "0.08em", color: theme.muted }}>
+                  WEEKDAY / WEEKEND
+                </span>
+                <span style={{ fontFamily: "Bodoni Moda", fontSize: 44, color: theme.ink }}>
+                  {gh.weekdaySplit.weekdayPct}% / {gh.weekdaySplit.weekendPct}%
+                </span>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
       case "repos": {
         const repos = gh?.topRepositories.slice(0, 3) ?? [];
         const maxCommits = repos[0]?.commits || 1;
@@ -386,6 +493,67 @@ export function renderWrappedCardElement(
         );
       }
 
+      case "spotlight": {
+        if (!spotlight) {
+          return (
+            <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", flex: 1, gap: "24px" }}>
+              <div style={{ fontFamily: "Bodoni Moda", fontSize: 80, lineHeight: 1.08, color: theme.ink }}>
+                No spotlight project matched
+              </div>
+              <div style={{ fontSize: 32, color: theme.secondary }}>
+                Include published or undated projects to feature a top build
+              </div>
+            </div>
+          );
+        }
+        const heroUri = spotlight.thumbnailUrl ? assets.projectImages[spotlight.thumbnailUrl] : undefined;
+        const stackText = spotlight.techStack.slice(0, 4).join(" · ") || "Portfolio Build";
+        const statusYear = spotlight.publishedAt ? spotlight.publishedAt.slice(0, 4) : String(summary.year);
+        return (
+          <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", flex: 1, padding: "40px 0" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+              <div style={{ fontFamily: "JetBrains Mono", fontSize: 24, letterSpacing: "0.08em", color: theme.accent }}>
+                {`${spotlight.category.toUpperCase()} · SPOTLIGHT`}
+              </div>
+              {heroUri ? (
+                <img
+                  src={heroUri}
+                  width={936}
+                  height={560}
+                  style={{ borderRadius: 20, objectFit: "cover", border: `2px solid ${theme.border}` }}
+                />
+              ) : null}
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+              <div style={{ fontFamily: "Bodoni Moda", fontSize: 84, lineHeight: 1.04, color: theme.ink }}>
+                {spotlight.title}
+              </div>
+              <div style={{ fontSize: 30, color: theme.secondary }}>{stackText}</div>
+            </div>
+
+            <div style={{ display: "flex", justifyContent: "space-between", borderTop: `2px solid ${theme.line}`, paddingTop: "32px" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                <span style={{ fontFamily: "Bodoni Moda", fontSize: 64, lineHeight: 1, color: theme.ink }}>
+                  {numberFormat.format(spotlight.likes)}
+                </span>
+                <span style={{ fontFamily: "JetBrains Mono", fontSize: 24, letterSpacing: "0.08em", color: theme.muted }}>
+                  PROJECT LIKES
+                </span>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: "8px" }}>
+                <span style={{ fontFamily: "Bodoni Moda", fontSize: 40, lineHeight: 1.2, color: theme.ink }}>
+                  {statusYear}
+                </span>
+                <span style={{ fontFamily: "JetBrains Mono", fontSize: 24, letterSpacing: "0.08em", color: theme.muted }}>
+                  {spotlight.featured ? "FEATURED" : "PUBLISHED"}
+                </span>
+              </div>
+            </div>
+          </div>
+        );
+      }
+
       case "builds": {
         const imgs = summary.projects
           .map((p) => ({ title: p.title, uri: p.thumbnailUrl ? assets.projectImages[p.thumbnailUrl] : undefined }))
@@ -484,6 +652,62 @@ export function renderWrappedCardElement(
               ) : (
                 <div style={{ fontSize: 30, color: theme.muted }}>No visits recorded in {summary.year} yet</div>
               )}
+            </div>
+          </div>
+        );
+      }
+
+      case "yoy": {
+        const prevYear = summary.previousYear?.year ?? summary.year - 1;
+        const yoyRows = buildYoyRows(summary);
+        const leadRow = yoyRows[0];
+        const headlineText = leadRow
+          ? `${leadRow.deltaLabel} ${leadRow.label.toLowerCase()}`
+          : `${summary.year} vs ${prevYear}`;
+        return (
+          <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", flex: 1, padding: "40px 0" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+              <div style={{ fontFamily: "JetBrains Mono", fontSize: 24, letterSpacing: "0.08em", color: theme.muted }}>
+                {`${prevYear} → ${summary.year}`}
+              </div>
+              <div style={{ fontFamily: "Bodoni Moda", fontSize: 84, lineHeight: 1.04, color: theme.ink }}>
+                {headlineText}
+              </div>
+              <div style={{ fontSize: 30, color: theme.secondary }}>
+                Portfolio growth compared against last year
+              </div>
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column" }}>
+              {yoyRows.map((row, idx) => (
+                <div
+                  key={row.label}
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    padding: "28px 0",
+                    borderBottom: idx < yoyRows.length - 1 ? `2px solid ${theme.line}` : "none",
+                  }}
+                >
+                  <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+                    <span style={{ fontSize: 30, color: theme.secondary }}>{row.label}</span>
+                    <span style={{ fontFamily: "JetBrains Mono", fontSize: 24, color: theme.muted }}>
+                      {numberFormat.format(row.previous)} → {numberFormat.format(row.current)}
+                    </span>
+                  </div>
+                  <span
+                    style={{
+                      fontFamily: "Bodoni Moda",
+                      fontSize: 54,
+                      lineHeight: 1,
+                      color: row.positive ? theme.accent : theme.ink,
+                    }}
+                  >
+                    {row.deltaLabel}
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
         );

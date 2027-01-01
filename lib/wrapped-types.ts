@@ -1,10 +1,13 @@
 export const WRAPPED_CARD_IDS = [
   "cover",
   "code",
+  "cadence",
   "repos",
   "stack",
+  "spotlight",
   "builds",
   "reach",
+  "yoy",
   "likes",
   "persona",
   "summary",
@@ -13,6 +16,8 @@ export const WRAPPED_CARD_IDS = [
 export type WrappedCardId = (typeof WRAPPED_CARD_IDS)[number];
 
 export type WrappedThemeId = "paper" | "carbon" | "botanical" | "swiss" | "cyanotype";
+
+export type WrappedTransitionKind = "slide" | "curtain" | "depth";
 
 export type WrappedProjectItem = {
   id: string;
@@ -54,6 +59,19 @@ export type WrappedGithubYearStats = {
     percent: number;
   }>;
   heatmap: Array<0 | 1 | 2 | 3 | 4>;
+  monthly: Array<{
+    month: string;
+    commits: number;
+  }>;
+  busiestDay: {
+    date: string;
+    count: number;
+  } | null;
+  weekdaySplit: {
+    weekdayPct: number;
+    weekendPct: number;
+    peakDayName: string;
+  };
 };
 
 export type WrappedLocationItem = {
@@ -85,6 +103,15 @@ export type WrappedDbYearStats = {
   featuredQuote: WrappedFeaturedQuote | null;
 };
 
+export type WrappedPreviousYearStats = {
+  year: number;
+  totalVisits: number;
+  uniqueVisitors: number;
+  totalLikes: number;
+  approvedComments: number;
+  projectCount: number;
+};
+
 export type WrappedPersona = {
   title: string;
   evidence: Array<[string, string]>;
@@ -103,8 +130,10 @@ export type WrappedSummary = {
   watermark: string;
   projects: WrappedProjectItem[];
   topBuild: WrappedProjectItem | null;
+  spotlightBuild: WrappedProjectItem | null;
   topStack: string[];
   github: WrappedGithubYearStats | null;
   db: WrappedDbYearStats;
+  previousYear: WrappedPreviousYearStats | null;
   persona: WrappedPersona;
 };
