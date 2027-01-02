@@ -43,7 +43,7 @@ export default function ProfilePanel({ totalLikes, onContact, headingLevel = "h1
             <PendulumStage />
             <div className="profile-actions"><button type="button" className="button button-primary" onClick={() => onContact()}>Contact Me</button>{validMediaUrl(profile.resumeUrl) ? <a className="button button-outline" href={profile.resumeUrl} download>Download CV</a> : <button type="button" className="button button-outline" disabled title="No résumé has been published">CV unavailable</button>}</div>
             <footer className="profile-copyright">
-              <p>© {new Date().getFullYear()} {profile.name}</p>
+              <p>© 2027 {profile.name}</p>
             </footer>
           </section>
         </aside>
