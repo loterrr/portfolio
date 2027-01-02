@@ -104,7 +104,7 @@ const YEAR_QUERY = `query PortfolioGithubYearStats($login: String!, $from: DateT
           }
         }
       }
-      commitContributionsByRepository(maxRepositories: 10) {
+      commitContributionsByRepository(maxRepositories: 100) {
         repository {
           name
           isPrivate

@@ -1,3 +1,4 @@
+import { deriveLeadLanguage, pluralize } from "./wrapped-data.ts";
 import type { WrappedGithubYearStats, WrappedPersona, WrappedProjectItem } from "./wrapped-types.ts";
 
 const OFFLINE_RE = /\b(offline-first|offline|pwa|sqlite|indexeddb)\b/i;
@@ -18,7 +19,7 @@ export function computeBuilderPersona(
 
   const streak = github?.contributions.longestStreak ?? 0;
   const activeDays = github?.contributions.activeDays ?? 0;
-  const topLang = github?.languages[0]?.name ?? (projects[0]?.techStack[0] || "TypeScript");
+  const topLang = deriveLeadLanguage(projects, github);
   const categorySummary = [...categories].slice(0, 3).join(", ") || "Full-stack web";
 
   if (offlineCount >= 3) {
@@ -27,7 +28,9 @@ export function computeBuilderPersona(
       evidence: [
         ["Offline-capable builds", `${offlineCount} shipped`],
         ["Primary mediums", categorySummary],
-        ["Longest coding streak", streak > 0 ? `${streak} days` : `${projects.length} builds`],
+        streak > 0
+          ? ["Longest coding streak", pluralize(streak, "day")]
+          : ["Builds in edition", pluralize(projects.length, "build")],
       ],
     };
   }
@@ -37,7 +40,7 @@ export function computeBuilderPersona(
       title: "Cross-platform builder",
       evidence: [
         ["Platforms shipped", categorySummary],
-        ["Builds in edition", `${projects.length} projects`],
+        ["Builds in edition", pluralize(projects.length, "project")],
         ["Lead language", topLang],
       ],
     };
@@ -47,9 +50,9 @@ export function computeBuilderPersona(
     return {
       title: "Steady daily shipper",
       evidence: [
-        ["Longest coding streak", `${streak} days`],
-        ["Active coding days", `${activeDays} days`],
-        ["Builds in edition", `${projects.length} projects`],
+        ["Longest coding streak", pluralize(streak, "day")],
+        ["Active coding days", pluralize(activeDays, "day")],
+        ["Builds in edition", pluralize(projects.length, "project")],
       ],
     };
   }
@@ -58,7 +61,7 @@ export function computeBuilderPersona(
     return {
       title: "Applied AI builder",
       evidence: [
-        ["AI-enabled builds", `${aiCount} projects`],
+        ["AI-enabled builds", pluralize(aiCount, "project")],
         ["Primary mediums", categorySummary],
         ["Lead language", topLang],
       ],
@@ -68,7 +71,7 @@ export function computeBuilderPersona(
   return {
     title: "Full-stack systems builder",
     evidence: [
-      ["Builds in edition", `${projects.length} projects`],
+      ["Builds in edition", pluralize(projects.length, "project")],
       ["Primary mediums", categorySummary],
       ["Lead language", topLang],
     ],

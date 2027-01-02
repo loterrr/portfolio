@@ -224,15 +224,14 @@ export function toGithubYearStats(data: GithubYearGraphqlData, year: number): Wr
   if (!user) return null;
 
   const col = user.contributionsCollection;
-  const rawWeeks = col.contributionCalendar.weeks;
-  const flatDays = rawWeeks.flatMap((week) =>
-    week.contributionDays.map((day) => ({ date: day.date, count: day.contributionCount })),
-  );
-  const summary = summarizeContributions(
-    rawWeeks.map((week) => ({
-      days: week.contributionDays.map((day) => ({ date: day.date, count: day.contributionCount })),
-    })),
-  );
+  const yearPrefix = `${year}-`;
+  const rawWeeks = col.contributionCalendar.weeks.map((week) => ({
+    days: week.contributionDays
+      .filter((day) => day.date.startsWith(yearPrefix))
+      .map((day) => ({ date: day.date, count: day.contributionCount })),
+  }));
+  const flatDays = rawWeeks.flatMap((week) => week.days);
+  const summary = summarizeContributions(rawWeeks);
   const max = flatDays.reduce((highest, day) => Math.max(highest, day.count), 0);
 
   const monthTotals = new Array<number>(12).fill(0);

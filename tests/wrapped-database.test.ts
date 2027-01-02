@@ -29,34 +29,38 @@ test("SQLite getWrappedAnalytics isolates UTC year boundaries, excludes pending 
     db.recordVisit(v2, { city: "Manila", province: "Metro Manila", country: "PH" }, Date.parse("2026-12-31T23:59:59.999Z"));
     db.recordVisit(v4, { city: "Future", province: "Future", country: "PH" }, Date.parse("2027-01-01T00:00:00.000Z"));
 
-    // Likes in 2026
-    db.setLike("tiny-farm", v1, true);
-    db.setLike("tiny-farm", v2, true);
-    db.setLike("peer-drop", v1, true);
+    const ts2026 = Date.parse("2026-06-15T12:00:00.000Z");
+    const ts2025 = Date.parse("2025-12-31T23:59:59.000Z");
 
-    // Comments: one pending, one approved (>160 chars)
-    db.addComment("tiny-farm", v1, "PendingUser", "This pending comment must never appear.");
-    db.addComment("peer-drop", v2, "ApprovedUser", "B".repeat(190));
+    // Likes in 2026 (plus out-of-year 2025 like)
+    db.setLike("tiny-farm", v1, true, ts2026);
+    db.setLike("tiny-farm", v2, true, ts2026);
+    db.setLike("peer-drop", v1, true, ts2026);
+    db.setLike("peer-drop", v3, true, ts2025);
+
+    // Comments: one pending, one approved (>160 chars) in 2026, plus out-of-year 2025
+    db.addComment("tiny-farm", v1, "PendingUser", "This pending comment must never appear.", ts2026);
+    db.addComment("peer-drop", v2, "ApprovedUser", "B".repeat(190), ts2026);
+    db.addComment("tiny-farm", v3, "OldUser", "Old year approved comment.", ts2025);
     const pendingList = db.listModeration("pending").comments;
     const approvedRow = pendingList.find((c) => c.name === "ApprovedUser")!;
+    const oldRow = pendingList.find((c) => c.name === "OldUser")!;
     db.moderateComment(approvedRow.id, "approved");
+    db.moderateComment(oldRow.id, "approved");
 
-    const currentYear = new Date().getUTCFullYear();
     const stats2026 = db.getWrappedAnalytics(2026);
     assert.equal(stats2026.year, 2026);
     assert.equal(stats2026.totalVisits, 2);
     assert.equal(stats2026.uniqueVisitors, 2);
     assert.equal(stats2026.topLocations[0]?.city, "Manila");
-
-    if (currentYear === 2026) {
-      assert.equal(stats2026.totalLikes, 3);
-      assert.equal(stats2026.approvedComments, 1);
-      assert.equal(stats2026.topProjects[0]?.projectId, "tiny-farm");
-      assert.equal(stats2026.topProjects[0]?.likes, 2);
-      assert.ok(stats2026.featuredQuote);
-      assert.equal(stats2026.featuredQuote.name, "ApprovedUser");
-      assert.equal(stats2026.featuredQuote.body.length, 160);
-    }
+    assert.equal(stats2026.totalLikes, 3);
+    assert.equal(stats2026.approvedComments, 1);
+    assert.equal(stats2026.topProjects[0]?.projectId, "tiny-farm");
+    assert.equal(stats2026.topProjects[0]?.likes, 2);
+    assert.ok(stats2026.featuredQuote);
+    assert.equal(stats2026.featuredQuote.projectId, "peer-drop");
+    assert.equal(stats2026.featuredQuote.name, "ApprovedUser");
+    assert.equal(stats2026.featuredQuote.body.length, 160);
 
     const emptyYear = db.getWrappedAnalytics(2020);
     assert.equal(emptyYear.totalVisits, 0);

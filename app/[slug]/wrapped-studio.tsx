@@ -15,8 +15,12 @@ import {
   Share2,
   X,
 } from "lucide-react";
-import { exportWrappedGif } from "@/lib/wrapped-gif";
-import { exportWrappedVideo } from "@/lib/wrapped-video";
+import {
+  formatCoverThesis,
+  getDefaultWrappedYear,
+  isDisplayableLocation,
+  pluralize,
+} from "@/lib/wrapped-data";
 import {
   DEFAULT_WRAPPED_THEME,
   WRAPPED_CHAPTER_TITLES,
@@ -28,7 +32,6 @@ import {
   type WrappedSummary,
   type WrappedThemeId,
 } from "@/lib/wrapped-types";
-import { createStoreZip } from "@/lib/zip";
 import LoadingFeedback from "../loading-feedback";
 
 const bodoniModa = localFont({
@@ -122,9 +125,7 @@ function WrappedPoster({
   const renderBody = () => {
     switch (cardId) {
       case "cover": {
-        const thesis = gh
-          ? `${summary.projects.length} builds shipped, ${numberFormat.format(gh.contributions.total)} contributions, and ${numberFormat.format(db.totalVisits)} portfolio visits`
-          : `${summary.projects.length} builds shipped and ${numberFormat.format(db.totalVisits)} portfolio visits`;
+        const thesis = formatCoverThesis(summary);
         return (
           <div className="wrapped-poster-stack">
             <div className="wrapped-cover-top">
@@ -149,9 +150,9 @@ function WrappedPoster({
         if (!gh) {
           return (
             <div className="wrapped-poster-stack wrapped-center-stack">
-              <h2 className="wrapped-headline">GitHub stats unavailable</h2>
+              <h2 className="wrapped-headline">GitHub activity unavailable</h2>
               <p className="wrapped-lead">
-                Configure GITHUB_TOKEN to include annual repository and streak telemetry
+                GitHub activity not connected for this edition
               </p>
             </div>
           );
@@ -163,7 +164,11 @@ function WrappedPoster({
                 <AnimatedNumber value={gh.contributions.total} disabled={!interactive || reducedMotion} />
               </div>
               <p className="wrapped-lead">
-                contributions across {numberFormat.format(gh.contributions.activeDays)} active days
+                {`contributions across ${pluralize(gh.contributions.activeDays, "active day")}${
+                  gh.contributions.privateContributions > 0
+                    ? ` · includes ${numberFormat.format(gh.contributions.privateContributions)} private`
+                    : ""
+                }`}
               </p>
             </div>
             <div className="wrapped-dot-matrix" aria-hidden="true">
@@ -183,7 +188,7 @@ function WrappedPoster({
             <div className="wrapped-tri-footer">
               <div>
                 <span>Longest streak</span>
-                <strong>{gh.contributions.longestStreak} days</strong>
+                <strong>{pluralize(gh.contributions.longestStreak, "day")}</strong>
               </div>
               <div>
                 <span>Pull requests</span>
@@ -205,11 +210,11 @@ function WrappedPoster({
           <div className="wrapped-poster-stack">
             <div>
               <h2 className="wrapped-headline">
-                {gh ? `${numberFormat.format(gh.publicRepositories)} public repositories` : "Public repositories"}
+                {gh ? pluralize(gh.publicRepositories, "public repository", "public repositories") : "Public repositories"}
               </h2>
               <p className="wrapped-lead">
                 {gh
-                  ? `${numberFormat.format(gh.contributions.newRepositories)} new repositories started in ${summary.year}`
+                  ? `${pluralize(gh.contributions.newRepositories, "new repository", "new repositories")} started in ${summary.year}`
                   : "Repository activity unavailable"}
               </p>
             </div>
@@ -221,7 +226,7 @@ function WrappedPoster({
                       <strong style={{ fontSize: idx === 0 ? "16px" : "14px" }}>
                         #{idx + 1} {repo.name}
                       </strong>
-                      <span className="wrapped-caption">{repo.language}</span>
+                      <span className="wrapped-caption">{`${repo.language} · ${pluralize(repo.commits, "commit")}`}</span>
                     </div>
                     <div className="wrapped-bar-track">
                       <div
@@ -253,10 +258,10 @@ function WrappedPoster({
           <div className="wrapped-poster-stack">
             <div>
               <h2 className="wrapped-headline">
-                {lead ? `${lead.name} led at ${lead.percent}%` : `${summary.topStack[0] ?? "TypeScript"} led the stack`}
+                {lead ? `${lead.name} led at ${lead.percent}%` : `${summary.topStack[0] ?? summary.leadLanguage} led the stack`}
               </h2>
               <p className="wrapped-lead">
-                {lead ? "Share of public repository bytes" : "Primary technologies across shipped builds"}
+                {lead ? "Current share across public repositories" : "Primary technologies across shipped builds"}
               </p>
             </div>
             {langs.length > 0 ? (
@@ -278,9 +283,28 @@ function WrappedPoster({
                   ))}
                 </div>
               </div>
+            ) : summary.stackBreakdown.length > 0 ? (
+              <div className="wrapped-stack-body">
+                <div className="wrapped-ribbon" aria-hidden="true">
+                  {summary.stackBreakdown.map((item, idx) => (
+                    <span
+                      key={item.name}
+                      style={{ width: `${Math.max(4, item.percent)}%`, background: shades[idx] ?? shades[4] }}
+                    />
+                  ))}
+                </div>
+                <div className="wrapped-rule-list">
+                  {summary.stackBreakdown.map((item) => (
+                    <div key={item.name} className="wrapped-rule-row">
+                      <span>{item.name}</span>
+                      <strong>{pluralize(item.count, "build")}</strong>
+                    </div>
+                  ))}
+                </div>
+              </div>
             ) : null}
             <div className="wrapped-caption wrapped-top-rule">
-              {summary.topStack.join(" · ") || "TypeScript · React · Next.js"}
+              {summary.topStack.join(" · ") || summary.leadLanguage}
             </div>
           </div>
         );
@@ -290,13 +314,17 @@ function WrappedPoster({
         const images = summary.projects.filter((p) => Boolean(p.thumbnailUrl)).slice(0, 3);
         const roster = summary.projects.slice(0, 4).map((p) => p.title).join(" · ");
         const extra = summary.projects.length > 4 ? ` + ${summary.projects.length - 4} more` : "";
+        const categoryLine = summary.categoryCounts
+          .map((item) => `${numberFormat.format(item.count)} ${item.category}`)
+          .join(" · ");
         return (
           <div className="wrapped-poster-stack">
             <div>
               <div className="wrapped-hero-num">
                 <AnimatedNumber value={summary.projects.length} disabled={!interactive || reducedMotion} />
               </div>
-              <p className="wrapped-lead">projects in this edition</p>
+              <p className="wrapped-lead">{`${pluralize(summary.projects.length, "project")} in this edition`}</p>
+              {categoryLine ? <p className="wrapped-caption">{categoryLine}</p> : null}
             </div>
             {images.length > 0 ? (
               <div className={`wrapped-triptych count-${images.length}`}>
@@ -318,7 +346,7 @@ function WrappedPoster({
       }
 
       case "reach": {
-        const places = db.topLocations.slice(0, 4);
+        const places = db.topLocations.filter(isDisplayableLocation).slice(0, 4);
         const maxVisits = places[0]?.visits || 1;
         return (
           <div className="wrapped-poster-stack">
@@ -327,7 +355,7 @@ function WrappedPoster({
                 <AnimatedNumber value={db.uniqueVisitors} disabled={!interactive || reducedMotion} />
               </div>
               <p className="wrapped-lead">
-                people explored {numberFormat.format(db.totalVisits)} visits
+                {`unique visitors across ${pluralize(db.totalVisits, "visit")}`}
               </p>
             </div>
             <div className="wrapped-rank-list">
@@ -347,7 +375,11 @@ function WrappedPoster({
                   </div>
                 ))
               ) : (
-                <p className="wrapped-caption">No visits recorded in {summary.year} yet</p>
+                <p className="wrapped-caption">
+                  {db.totalVisits > 0
+                    ? "Location details unavailable for these visits"
+                    : `No visits recorded in ${summary.year} yet`}
+                </p>
               )}
             </div>
           </div>
@@ -362,9 +394,11 @@ function WrappedPoster({
                 <img className="wrapped-plate-img" src={topBuild.thumbnailUrl} alt={topBuild.title} />
               ) : null}
               <div className="wrapped-caption">
-                {topBuild
-                  ? `${topBuild.title} · ${numberFormat.format(topBuild.likes)} of ${numberFormat.format(db.totalLikes)} total likes`
-                  : `${numberFormat.format(db.totalLikes)} total likes`}
+                {db.totalLikes > 0 && topBuild
+                  ? `${topBuild.title} · ${numberFormat.format(topBuild.likes)} of ${pluralize(db.totalLikes, "total like")}`
+                  : topBuild
+                    ? `Featured build · ${topBuild.title}`
+                    : pluralize(db.totalLikes, "total like")}
               </div>
             </div>
             {db.featuredQuote ? (
@@ -376,7 +410,9 @@ function WrappedPoster({
               </div>
             ) : (
               <p className="wrapped-quote">
-                {numberFormat.format(db.totalLikes)} likes and {numberFormat.format(db.approvedComments)} approved comments in {summary.year}
+                {db.totalLikes > 0 || db.approvedComments > 0
+                  ? `${pluralize(db.totalLikes, "like")} and ${pluralize(db.approvedComments, "approved comment")} in ${summary.year}`
+                  : `Featured edition highlight for ${summary.year}`}
               </p>
             )}
           </div>
@@ -404,11 +440,17 @@ function WrappedPoster({
       default: {
         const rows: Array<[string, string]> = [
           ["Top build", topBuild?.title ?? "Portfolio"],
-          ["Lead language", gh?.languages[0]?.name ?? summary.topStack[0] ?? "TypeScript"],
-          ["Contributions", gh ? numberFormat.format(gh.contributions.total) : "—"],
-          ["Longest streak", gh ? `${gh.contributions.longestStreak} days` : "—"],
+          ["Lead language", summary.leadLanguage],
+          ...(gh
+            ? ([
+                ["Contributions", numberFormat.format(gh.contributions.total)],
+                ["Longest streak", pluralize(gh.contributions.longestStreak, "day")],
+              ] as Array<[string, string]>)
+            : []),
           ["Portfolio visits", numberFormat.format(db.totalVisits)],
-          ["Total likes", numberFormat.format(db.totalLikes)],
+          db.totalLikes > 0
+            ? ["Total likes", numberFormat.format(db.totalLikes)]
+            : ["Edition builds", String(summary.projects.length)],
         ];
         return (
           <div className="wrapped-poster-stack">
@@ -448,7 +490,9 @@ function WrappedPoster({
                 onClick={() => onJump?.(i)}
                 aria-label={`Jump to ${WRAPPED_CHAPTER_TITLES[id]}`}
               >
-                <span style={i === activeIndex ? { width: `${progressPct}%` } : undefined} />
+                <span className="wrapped-story-bar-track">
+                  <span style={i === activeIndex ? { width: `${progressPct}%` } : undefined} />
+                </span>
               </button>
             ))}
           </div>
@@ -501,11 +545,15 @@ function WrappedPoster({
 
 export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () => void }) {
   const reducedMotion = Boolean(useReducedMotion());
+  const defaultYear = getDefaultWrappedYear();
   const currentYear = new Date().getUTCFullYear();
-  const years = useMemo(() => [currentYear, currentYear - 1, currentYear - 2], [currentYear]);
+  const years = useMemo(
+    () => Array.from(new Set([defaultYear, currentYear, currentYear - 1, currentYear - 2])).sort((a, b) => b - a),
+    [defaultYear, currentYear],
+  );
 
-  const [year, setYear] = useState(currentYear);
-  const [includeUndated, setIncludeUndated] = useState(true);
+  const [year, setYear] = useState(defaultYear);
+  const [includeUndated, setIncludeUndated] = useState(false);
   const [includeDrafts, setIncludeDrafts] = useState(false);
   const [theme, setTheme] = useState<WrappedThemeId>(DEFAULT_WRAPPED_THEME);
   const [viewMode, setViewMode] = useState<"player" | "grid">("player");
@@ -580,6 +628,10 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
     setReadyVideo(null);
   }, [theme]);
 
+  useEffect(() => () => {
+    abortRef.current?.abort();
+  }, []);
+
   useEffect(() => {
     if (!playing || reducedMotion || viewMode !== "player") return;
     let raf = 0;
@@ -628,13 +680,17 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
   }, [viewMode, stepCard, reducedMotion]);
 
   const fetchCardPng = useCallback(
-    async (cardId: WrappedCardId, externalSignal?: AbortSignal): Promise<Blob> => {
+    async (
+      cardId: WrappedCardId,
+      target: { year: number; includeUndated: boolean; includeDrafts: boolean },
+      externalSignal?: AbortSignal,
+    ): Promise<Blob> => {
       const params = new URLSearchParams({
         card: cardId,
-        year: String(year),
+        year: String(target.year),
         theme,
-        includeUndated: String(includeUndated),
-        includeDrafts: String(includeDrafts),
+        includeUndated: String(target.includeUndated),
+        includeDrafts: String(target.includeDrafts),
       });
       const timeoutSignal = AbortSignal.timeout(30_000);
       const signal = externalSignal
@@ -654,21 +710,31 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
       }
       return response.blob();
     },
-    [year, theme, includeUndated, includeDrafts, onUnauthorized],
+    [theme, onUnauthorized],
   );
 
   const activeCardId = WRAPPED_CARD_IDS[activeIndex];
   const selectedZipCount = included.filter(Boolean).length;
+  const isBusy = Boolean(exportProgress);
+  const isSyncing =
+    loading ||
+    Boolean(
+      summary &&
+        (summary.year !== year ||
+          summary.includeUndated !== includeUndated ||
+          summary.includeDrafts !== includeDrafts),
+    );
 
   async function handleShareStory() {
-    if (!summary || exportProgress) return;
+    if (!summary || isBusy || isSyncing) return;
+    const editionYear = summary.year;
     setExportProgress({ label: "Preparing 1080×1920 PNG for Story Share", pct: 40 });
     try {
-      const blob = await fetchCardPng(activeCardId);
-      const filename = `loter-wrapped-${year}-${activeCardId}.png`;
+      const blob = await fetchCardPng(activeCardId, summary);
+      const filename = `loter-wrapped-${editionYear}-${activeCardId}.png`;
       const file = new File([blob], filename, { type: "image/png" });
       if (typeof navigator !== "undefined" && navigator.canShare?.({ files: [file] })) {
-        await navigator.share({ files: [file], title: `${year} Wrapped — ${WRAPPED_CHAPTER_TITLES[activeCardId]}` });
+        await navigator.share({ files: [file], title: `${editionYear} Wrapped — ${WRAPPED_CHAPTER_TITLES[activeCardId]}` });
         setStatusMessage(`Shared ${filename} via Story Share Sheet`);
       } else {
         triggerDownload(blob, filename);
@@ -684,11 +750,12 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
   }
 
   async function handleSavePng() {
-    if (!summary || exportProgress) return;
+    if (!summary || isBusy || isSyncing) return;
+    const editionYear = summary.year;
     setExportProgress({ label: "Rendering 1080×1920 PNG", pct: 50 });
     try {
-      const blob = await fetchCardPng(activeCardId);
-      const filename = `loter-wrapped-${year}-${activeCardId}.png`;
+      const blob = await fetchCardPng(activeCardId, summary);
+      const filename = `loter-wrapped-${editionYear}-${activeCardId}.png`;
       triggerDownload(blob, filename);
       setStatusMessage(`Saved ${filename}`);
     } catch (err) {
@@ -699,7 +766,8 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
   }
 
   async function handleExportZip() {
-    if (!summary || exportProgress || selectedZipCount === 0) return;
+    if (!summary || isBusy || isSyncing || selectedZipCount === 0) return;
+    const editionYear = summary.year;
     const selectedCards = WRAPPED_CARD_IDS.filter((_, i) => included[i]);
     const controller = new AbortController();
     abortRef.current = controller;
@@ -715,16 +783,17 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
           label: `Rendering card ${i + 1}/${selectedCards.length}`,
           pct: Math.round(((i + 0.5) / selectedCards.length) * 95),
         });
-        const blob = await fetchCardPng(cardId, controller.signal);
+        const blob = await fetchCardPng(cardId, summary, controller.signal);
         const bytes = new Uint8Array(await blob.arrayBuffer());
         const num = String(WRAPPED_CARD_IDS.indexOf(cardId) + 1).padStart(2, "0");
         entries.push({ name: `${num}-${cardId}.png`, data: bytes });
       }
+      const { createStoreZip } = await import("@/lib/zip");
       const zipBytes = createStoreZip(entries);
       const zipCopy = new Uint8Array(zipBytes.byteLength);
       zipCopy.set(zipBytes);
-      triggerDownload(new Blob([zipCopy], { type: "application/zip" }), `loter-wrapped-${year}.zip`);
-      setStatusMessage(`Saved loter-wrapped-${year}.zip (${entries.length} PNGs)`);
+      triggerDownload(new Blob([zipCopy], { type: "application/zip" }), `loter-wrapped-${editionYear}.zip`);
+      setStatusMessage(`Saved loter-wrapped-${editionYear}.zip (${entries.length} PNGs)`);
     } catch (err) {
       setStatusMessage(
         (err as Error).name === "AbortError"
@@ -740,17 +809,19 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
   }
 
   async function handleExportGif() {
-    if (!summary || exportProgress) return;
+    if (!summary || isBusy || isSyncing) return;
+    const editionYear = summary.year;
     const controller = new AbortController();
     abortRef.current = controller;
     setExportProgress({ label: "Rendering 540×960 GIF (27s): card 1/9", pct: 2 });
     try {
+      const { exportWrappedGif } = await import("@/lib/wrapped-gif");
       const blob = await exportWrappedGif(summary, theme, {
         signal: controller.signal,
         onProgress: (cardIdx, pct) =>
           setExportProgress({ label: `Rendering 540×960 GIF: card ${cardIdx + 1}/9`, pct }),
       });
-      const filename = `loter-wrapped-${year}.gif`;
+      const filename = `loter-wrapped-${editionYear}.gif`;
       triggerDownload(blob, filename);
       setStatusMessage(`Saved ${filename} (27s animated recap)`);
     } catch (err) {
@@ -762,12 +833,14 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
   }
 
   async function handleExportVideo() {
-    if (!summary || exportProgress) return;
+    if (!summary || isBusy || isSyncing) return;
+    const editionYear = summary.year;
     const controller = new AbortController();
     abortRef.current = controller;
     setReadyVideo(null);
     setExportProgress({ label: "Recording 1080×1920 Video Reel (keep tab active): card 1/9", pct: 2 });
     try {
+      const { exportWrappedVideo } = await import("@/lib/wrapped-video");
       const { blob, extension, mimeType } = await exportWrappedVideo(summary, theme, {
         signal: controller.signal,
         onProgress: (cardIdx, pct) =>
@@ -776,13 +849,13 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
             pct,
           }),
       });
-      const filename = `loter-wrapped-${year}.${extension}`;
+      const filename = `loter-wrapped-${editionYear}.${extension}`;
       const file = new File([blob], filename, { type: mimeType });
       const canShareFile = typeof navigator !== "undefined" && Boolean(navigator.canShare?.({ files: [file] }));
       if (canShareFile) {
         setReadyVideo({ file, filename });
         try {
-          await navigator.share({ files: [file], title: `${year} Portfolio Wrapped` });
+          await navigator.share({ files: [file], title: `${editionYear} Portfolio Wrapped` });
           setStatusMessage(`Shared ${filename} via Story Share Sheet`);
           return;
         } catch (shareErr) {
@@ -814,9 +887,9 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
   }
 
   async function handleShareReadyVideo() {
-    if (!readyVideo) return;
+    if (!readyVideo || isBusy || isSyncing) return;
     try {
-      await navigator.share({ files: [readyVideo.file], title: `${year} Portfolio Wrapped` });
+      await navigator.share({ files: [readyVideo.file], title: `${readyVideo.file.name.match(/\d{4}/)?.[0] ?? year} Portfolio Wrapped` });
       setStatusMessage(`Shared ${readyVideo.filename} via Story Share Sheet`);
     } catch (err) {
       if ((err as Error).name !== "AbortError") {
@@ -829,6 +902,7 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
     <section
       className={`wrapped-studio ${bodoniModa.variable} ${jost.variable} ${jetbrainsMono.variable}`}
       aria-label="Portfolio Wrapped studio"
+      aria-busy={isSyncing}
     >
       <div className="wrapped-mode-bar">
         <p className="muted-empty">Private owner recap from real portfolio, GitHub, and analytics data.</p>
@@ -837,6 +911,7 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
             type="button"
             className="wrapped-seg-pill"
             aria-pressed={viewMode === "player"}
+            disabled={isBusy}
             onClick={() => setViewMode("player")}
           >
             Story player
@@ -845,6 +920,7 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
             type="button"
             className="wrapped-seg-pill"
             aria-pressed={viewMode === "grid"}
+            disabled={isBusy}
             onClick={() => {
               setPlaying(false);
               setViewMode("grid");
@@ -877,11 +953,32 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
                     type="button"
                     className="wrapped-seg-pill"
                     aria-pressed={year === yr}
+                    disabled={isBusy}
                     onClick={() => setYear(yr)}
                   >
                     {yr}
                   </button>
                 ))}
+              </div>
+              <div className="wrapped-grid-scopes">
+                <label className="wrapped-check-row">
+                  <input
+                    type="checkbox"
+                    checked={includeUndated}
+                    disabled={isBusy}
+                    onChange={(e) => setIncludeUndated(e.target.checked)}
+                  />
+                  Include undated published projects
+                </label>
+                <label className="wrapped-check-row">
+                  <input
+                    type="checkbox"
+                    checked={includeDrafts}
+                    disabled={isBusy}
+                    onChange={(e) => setIncludeDrafts(e.target.checked)}
+                  />
+                  Include draft projects
+                </label>
               </div>
               <div className="wrapped-seg-row" aria-label="Poster theme">
                 {Object.values(WRAPPED_THEMES).map((item) => (
@@ -890,6 +987,7 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
                     type="button"
                     className="wrapped-seg-pill"
                     aria-pressed={theme === item.id}
+                    disabled={isBusy}
                     onClick={() => setTheme(item.id)}
                   >
                     {item.label}
@@ -899,16 +997,27 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
             </div>
             <div className="wrapped-contact-sheet">
               {WRAPPED_CARD_IDS.map((cardId, idx) => (
-                <WrappedPoster
-                  key={cardId}
-                  summary={summary}
-                  cardId={cardId}
-                  themeId={theme}
-                  interactive={false}
-                  activeIndex={idx}
-                  progressPct={0}
-                  reducedMotion={reducedMotion}
-                />
+                <div key={cardId} className="wrapped-grid-card">
+                  <WrappedPoster
+                    summary={summary}
+                    cardId={cardId}
+                    themeId={theme}
+                    interactive={false}
+                    activeIndex={idx}
+                    progressPct={0}
+                    reducedMotion={reducedMotion}
+                  />
+                  <button
+                    type="button"
+                    className="wrapped-btn wrapped-btn-compact"
+                    onClick={() => {
+                      jumpCard(idx);
+                      setViewMode("player");
+                    }}
+                  >
+                    Open in player
+                  </button>
+                </div>
               ))}
             </div>
           </div>
@@ -962,6 +1071,7 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
                       type="button"
                       className="wrapped-seg-pill"
                       aria-pressed={year === yr}
+                      disabled={isBusy}
                       onClick={() => setYear(yr)}
                     >
                       {yr}
@@ -976,6 +1086,7 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
                   <input
                     type="checkbox"
                     checked={includeUndated}
+                    disabled={isBusy}
                     onChange={(e) => setIncludeUndated(e.target.checked)}
                   />
                   Include undated published projects
@@ -984,6 +1095,7 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
                   <input
                     type="checkbox"
                     checked={includeDrafts}
+                    disabled={isBusy}
                     onChange={(e) => setIncludeDrafts(e.target.checked)}
                   />
                   Include draft projects
@@ -999,6 +1111,7 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
                       type="button"
                       className="wrapped-seg-pill"
                       aria-pressed={theme === item.id}
+                      disabled={isBusy}
                       onClick={() => setTheme(item.id)}
                     >
                       {item.label}
@@ -1015,23 +1128,25 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
                       key={cardId}
                       className="wrapped-deck-item"
                       data-active={activeIndex === idx}
-                      onClick={(e) => {
-                        if ((e.target as HTMLElement).tagName === "INPUT") return;
-                        jumpCard(idx);
-                      }}
                     >
-                      <span className="wrapped-deck-left">
-                        <input
-                          type="checkbox"
-                          checked={included[idx]}
-                          onChange={(e) =>
-                            setIncluded((prev) => prev.map((v, i) => (i === idx ? e.target.checked : v)))
-                          }
-                          aria-label={`Include ${WRAPPED_CHAPTER_TITLES[cardId]} in ZIP`}
-                        />
+                      <input
+                        type="checkbox"
+                        checked={included[idx]}
+                        disabled={isBusy}
+                        onChange={(e) =>
+                          setIncluded((prev) => prev.map((v, i) => (i === idx ? e.target.checked : v)))
+                        }
+                        aria-label={`Include ${WRAPPED_CHAPTER_TITLES[cardId]} in ZIP`}
+                      />
+                      <button
+                        type="button"
+                        className="wrapped-deck-jump"
+                        aria-current={activeIndex === idx ? "step" : undefined}
+                        onClick={() => jumpCard(idx)}
+                      >
                         <span className="wrapped-deck-num">{String(idx + 1).padStart(2, "0")}</span>
                         <span>{WRAPPED_CHAPTER_TITLES[cardId]}</span>
-                      </span>
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -1043,7 +1158,7 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
                   <button
                     type="button"
                     className="wrapped-btn wrapped-btn-primary"
-                    disabled={Boolean(exportProgress)}
+                    disabled={isBusy || isSyncing}
                     onClick={() => void handleShareStory()}
                   >
                     <Share2 size={16} strokeWidth={1.5} aria-hidden="true" /> Share Story (PNG)
@@ -1051,7 +1166,7 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
                   <button
                     type="button"
                     className="wrapped-btn"
-                    disabled={Boolean(exportProgress)}
+                    disabled={isBusy || isSyncing}
                     onClick={() => void handleSavePng()}
                   >
                     <Download size={16} strokeWidth={1.5} aria-hidden="true" /> Save PNG
@@ -1059,7 +1174,7 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
                   <button
                     type="button"
                     className="wrapped-btn"
-                    disabled={Boolean(exportProgress) || selectedZipCount === 0}
+                    disabled={isBusy || isSyncing || selectedZipCount === 0}
                     onClick={() => void handleExportZip()}
                   >
                     <Layers size={16} strokeWidth={1.5} aria-hidden="true" /> Export ZIP ({selectedZipCount})
@@ -1067,7 +1182,7 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
                   <button
                     type="button"
                     className="wrapped-btn wrapped-btn-accent"
-                    disabled={Boolean(exportProgress)}
+                    disabled={isBusy || isSyncing}
                     onClick={() => void handleExportGif()}
                   >
                     <ImageIcon size={16} strokeWidth={1.5} aria-hidden="true" /> Save Full GIF (27s)
@@ -1075,7 +1190,7 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
                   <button
                     type="button"
                     className="wrapped-btn"
-                    disabled={Boolean(exportProgress)}
+                    disabled={isBusy || isSyncing}
                     onClick={() => void handleExportVideo()}
                   >
                     <Film size={16} strokeWidth={1.5} aria-hidden="true" /> Save Video Reel (27s)
@@ -1084,7 +1199,7 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
                     <button
                       type="button"
                       className="wrapped-btn wrapped-btn-primary"
-                      disabled={Boolean(exportProgress)}
+                      disabled={isBusy || isSyncing}
                       onClick={() => void handleShareReadyVideo()}
                     >
                       <Share2 size={16} strokeWidth={1.5} aria-hidden="true" /> Share recorded video
@@ -1095,7 +1210,13 @@ export default function WrappedStudio({ onUnauthorized }: { onUnauthorized: () =
 
               <div className="wrapped-status-bar" role="status" aria-live="polite">
                 <div className="wrapped-status-top">
-                  <span>{exportProgress ? exportProgress.label : statusMessage}</span>
+                  <span>
+                    {exportProgress
+                      ? exportProgress.label
+                      : isSyncing
+                        ? `Loading ${year} edition…`
+                        : statusMessage}
+                  </span>
                   {exportProgress && abortRef.current ? (
                     <button
                       type="button"

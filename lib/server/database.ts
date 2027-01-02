@@ -45,8 +45,10 @@ export function openDatabase(path: string, catalog: CatalogProject[]) {
       created_at TEXT NOT NULL,
       status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'approved'))
     ) STRICT;
+    CREATE INDEX IF NOT EXISTS likes_created_at ON likes(created_at);
     CREATE INDEX IF NOT EXISTS comments_project_status ON comments(project_id, status, id DESC);
     CREATE INDEX IF NOT EXISTS comments_status ON comments(status, id DESC);
+    CREATE INDEX IF NOT EXISTS comments_status_created ON comments(status, created_at);
     CREATE TABLE IF NOT EXISTS rate_limits (
       visitor_id TEXT NOT NULL REFERENCES visitors(id),
       action TEXT NOT NULL CHECK(action IN ('like', 'comment')),
@@ -141,17 +143,17 @@ export function openDatabase(path: string, catalog: CatalogProject[]) {
       return id;
     },
     listInteractions,
-    setLike(projectId: string, visitorId: string, liked: boolean) {
+    setLike(projectId: string, visitorId: string, liked: boolean, nowMs = Date.now()) {
       return transaction(() => {
         requireProject(projectId);
         requireVisitor(visitorId);
         limit(visitorId, "like", 60);
-        if (liked) db.prepare("INSERT INTO likes VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(projectId, visitorId, Date.now());
+        if (liked) db.prepare("INSERT INTO likes VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(projectId, visitorId, nowMs);
         else db.prepare("DELETE FROM likes WHERE project_id = ? AND visitor_id = ?").run(projectId, visitorId);
         return listInteractions(visitorId);
       });
     },
-    addComment(projectId: string, visitorId: string, name: string, body: string) {
+    addComment(projectId: string, visitorId: string, name: string, body: string, nowMs = Date.now()) {
       const cleanName = name.trim();
       const cleanBody = body.trim();
       if (cleanName.length < 2 || cleanName.length > 40 || cleanBody.length < 8 || cleanBody.length > 1000) {
@@ -162,7 +164,7 @@ export function openDatabase(path: string, catalog: CatalogProject[]) {
         requireVisitor(visitorId);
         limit(visitorId, "comment", 1);
         db.prepare("INSERT INTO comments(project_id, visitor_id, name, body, created_at) VALUES (?, ?, ?, ?, ?)")
-          .run(projectId, visitorId, cleanName, cleanBody, new Date().toISOString());
+          .run(projectId, visitorId, cleanName, cleanBody, new Date(nowMs).toISOString());
       });
     },
     listComments(projectId: string, cursor?: string | null) {
@@ -296,7 +298,7 @@ export function openDatabase(path: string, catalog: CatalogProject[]) {
         FROM comments
         WHERE status = 'approved' AND created_at >= ? AND created_at < ?`).get(startIso, endIso);
 
-      const quoteRow = db.prepare(`SELECT c.name AS name, c.body AS body, c.created_at AS createdAt, p.title AS projectTitle
+      const quoteRow = db.prepare(`SELECT c.project_id AS projectId, c.name AS name, c.body AS body, c.created_at AS createdAt, p.title AS projectTitle
         FROM comments c
         JOIN projects p ON p.id = c.project_id
         WHERE c.status = 'approved' AND c.created_at >= ? AND c.created_at < ?
@@ -324,6 +326,7 @@ export function openDatabase(path: string, catalog: CatalogProject[]) {
         topProjects,
         featuredQuote: quoteRow
           ? {
+              projectId: String(quoteRow.projectId),
               name: String(quoteRow.name),
               body: truncateQuote(String(quoteRow.body)),
               projectTitle: String(quoteRow.projectTitle),

@@ -351,7 +351,7 @@ export async function openSupabaseDatabase(url: string, key: string, catalog: { 
       const startIso = new Date(startMs).toISOString();
       const endIso = new Date(endMs).toISOString();
       const pageSize = 1000;
-      const maxPages = 10;
+      const maxPages = 25;
 
       async function fetchPagedVisits() {
         const allRows: Array<{ visitor_id: unknown; city: unknown; province: unknown; country: unknown; visited_at: unknown }> = [];
@@ -391,6 +391,8 @@ export async function openSupabaseDatabase(url: string, key: string, catalog: { 
             .gte("created_at", startMs)
             .lt("created_at", endMs)
             .order("created_at", { ascending: true })
+            .order("project_id", { ascending: true })
+            .order("visitor_id", { ascending: true })
             .range(from, to);
           if (res.error) throw res.error;
           const batch = res.data || [];
@@ -406,11 +408,12 @@ export async function openSupabaseDatabase(url: string, key: string, catalog: { 
         fetchPagedLikes(),
         supabase
           .from("comments")
-          .select("project_id, name, body, status, created_at")
+          .select("project_id, name, body, status, created_at", { count: "exact" })
           .eq("status", "approved")
           .gte("created_at", startIso)
           .lt("created_at", endIso)
-          .order("id", { ascending: false }),
+          .order("id", { ascending: false })
+          .limit(25),
       ]);
 
       if (projectsRes.error) throw projectsRes.error;
@@ -467,16 +470,19 @@ export async function openSupabaseDatabase(url: string, key: string, catalog: { 
       });
       const firstQuote = approved[0];
 
+      const approvedCommentsCount = typeof commentsRes.count === "number" ? commentsRes.count : approved.length;
+
       return {
         year,
         totalVisits: visitsResult.exactCount ?? visits.length,
         uniqueVisitors: uniqueVisitors.size,
         topLocations,
         totalLikes: topProjects.reduce((sum, item) => sum + item.likes, 0),
-        approvedComments: approved.length,
+        approvedComments: approvedCommentsCount,
         topProjects,
         featuredQuote: firstQuote
           ? {
+              projectId: String(firstQuote.project_id),
               name: String(firstQuote.name),
               body: truncateQuote(String(firstQuote.body)),
               projectTitle: titleById.get(String(firstQuote.project_id)) ?? "Portfolio",

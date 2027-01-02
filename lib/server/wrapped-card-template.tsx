@@ -1,3 +1,4 @@
+import { formatCoverThesis, isDisplayableLocation, pluralize } from "../wrapped-data.ts";
 import { WRAPPED_CHAPTER_TITLES, WRAPPED_THEMES } from "../wrapped-themes.ts";
 import {
   WRAPPED_CARD_IDS,
@@ -43,9 +44,7 @@ export function renderWrappedCardElement(
 
     switch (cardId) {
       case "cover": {
-        const thesis = gh
-          ? `${summary.projects.length} builds shipped, ${numberFormat.format(gh.contributions.total)} contributions, and ${numberFormat.format(db.totalVisits)} portfolio visits`
-          : `${summary.projects.length} builds shipped and ${numberFormat.format(db.totalVisits)} portfolio visits`;
+        const thesis = formatCoverThesis(summary);
         return (
           <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", flex: 1, padding: "48px 0" }}>
             <div style={{ display: "flex", flexDirection: "column", gap: "40px" }}>
@@ -84,10 +83,10 @@ export function renderWrappedCardElement(
           return (
             <div style={{ display: "flex", flexDirection: "column", justifyContent: "center", flex: 1, gap: "24px" }}>
               <div style={{ fontFamily: "Bodoni Moda", fontSize: 80, lineHeight: 1.08, color: theme.ink }}>
-                GitHub stats unavailable
+                GitHub activity unavailable
               </div>
               <div style={{ fontSize: 32, color: theme.secondary }}>
-                Configure GITHUB_TOKEN to include annual repository and streak telemetry
+                GitHub activity not connected for this edition
               </div>
             </div>
           );
@@ -97,15 +96,18 @@ export function renderWrappedCardElement(
         const matrixRows = Array.from({ length: rows }, (_, r) =>
           Array.from({ length: cols }, (_, c) => gh.heatmap[c * rows + r] ?? 0),
         );
+        const activeDaysText = `contributions across ${pluralize(gh.contributions.activeDays, "active day")}`;
+        const codeSubtitle =
+          gh.contributions.privateContributions > 0
+            ? `${activeDaysText} · includes ${numberFormat.format(gh.contributions.privateContributions)} private`
+            : activeDaysText;
         return (
           <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", flex: 1, padding: "40px 0" }}>
             <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
               <div style={{ fontFamily: "Bodoni Moda", fontSize: 168, lineHeight: 0.95, letterSpacing: "-0.03em" }}>
                 {numberFormat.format(gh.contributions.total)}
               </div>
-              <div style={{ fontSize: 34, color: theme.secondary }}>
-                contributions across {numberFormat.format(gh.contributions.activeDays)} active days
-              </div>
+              <div style={{ fontSize: 34, color: theme.secondary }}>{codeSubtitle}</div>
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: "10px", padding: "24px 0" }}>
@@ -141,7 +143,9 @@ export function renderWrappedCardElement(
             <div style={{ display: "flex", borderTop: `2px solid ${theme.line}`, paddingTop: "28px", gap: "24px" }}>
               <div style={{ display: "flex", flexDirection: "column", flex: 1, gap: "6px" }}>
                 <span style={{ fontSize: 26, color: theme.muted }}>Longest streak</span>
-                <strong style={{ fontSize: 36, fontWeight: 500 }}>{gh.contributions.longestStreak} days</strong>
+                <strong style={{ fontSize: 36, fontWeight: 500 }}>
+                  {pluralize(gh.contributions.longestStreak, "day")}
+                </strong>
               </div>
               <div style={{ display: "flex", flexDirection: "column", flex: 1, gap: "6px" }}>
                 <span style={{ fontSize: 26, color: theme.muted }}>Pull requests</span>
@@ -163,10 +167,12 @@ export function renderWrappedCardElement(
           <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", flex: 1, padding: "40px 0" }}>
             <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
               <div style={{ fontFamily: "Bodoni Moda", fontSize: 82, lineHeight: 1.06 }}>
-                {gh ? `${numberFormat.format(gh.publicRepositories)} public repositories` : "Public repositories"}
+                {gh ? pluralize(gh.publicRepositories, "public repository", "public repositories") : "Public repositories"}
               </div>
               <div style={{ fontSize: 32, color: theme.secondary }}>
-                {gh ? `${numberFormat.format(gh.contributions.newRepositories)} new repositories started in ${summary.year}` : "Repository activity unavailable"}
+                {gh
+                  ? `${pluralize(gh.contributions.newRepositories, "new repository", "new repositories")} started in ${summary.year}`
+                  : "Repository activity unavailable"}
               </div>
             </div>
 
@@ -185,9 +191,11 @@ export function renderWrappedCardElement(
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
                       <span style={{ fontSize: idx === 0 ? 44 : 36, fontWeight: 500 }}>
-                        #{idx + 1} {repo.name}
+                        {`#${idx + 1} ${repo.name}`}
                       </span>
-                      <span style={{ fontSize: 26, color: theme.muted }}>{repo.language}</span>
+                      <span style={{ fontSize: 26, color: theme.muted }}>
+                        {`${repo.language} · ${pluralize(repo.commits, "commit")}`}
+                      </span>
                     </div>
                     <div style={{ display: "flex", width: "100%", height: 10, borderRadius: 99, backgroundColor: theme.line }}>
                       <div
@@ -202,7 +210,7 @@ export function renderWrappedCardElement(
                   </div>
                 ))
               ) : (
-                <div style={{ fontSize: 30, color: theme.muted }}>No public repository commits recorded in {summary.year}</div>
+                <div style={{ fontSize: 30, color: theme.muted }}>{`No public repository commits recorded in ${summary.year}`}</div>
               )}
             </div>
           </div>
@@ -212,15 +220,16 @@ export function renderWrappedCardElement(
       case "stack": {
         const langs = gh?.languages ?? [];
         const lead = langs[0];
+        const breakdown = summary.stackBreakdown;
         const shades = [theme.accent, theme.ink, theme.secondary, theme.muted, theme.line];
         return (
           <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", flex: 1, padding: "40px 0" }}>
             <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
               <div style={{ fontFamily: "Bodoni Moda", fontSize: 82, lineHeight: 1.06 }}>
-                {lead ? `${lead.name} led at ${lead.percent}%` : `${summary.topStack[0] ?? "TypeScript"} led the stack`}
+                {lead ? `${lead.name} led at ${lead.percent}%` : `${summary.topStack[0] ?? summary.leadLanguage} led the stack`}
               </div>
               <div style={{ fontSize: 30, color: theme.secondary }}>
-                {lead ? "Share of public repository bytes" : "Primary technologies across shipped builds"}
+                {lead ? "Current share across public repositories" : "Primary technologies across shipped builds"}
               </div>
             </div>
 
@@ -253,7 +262,40 @@ export function renderWrappedCardElement(
                         }}
                       >
                         <span style={{ color: theme.secondary }}>{l.name}</span>
-                        <strong style={{ fontWeight: 500 }}>{l.percent}%</strong>
+                        <strong style={{ fontWeight: 500 }}>{`${l.percent}%`}</strong>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : breakdown.length > 0 ? (
+                <>
+                  <div style={{ display: "flex", width: "100%", height: 28, borderRadius: 12, overflow: "hidden", gap: "4px" }}>
+                    {breakdown.map((item, idx) => (
+                      <div
+                        key={item.name}
+                        style={{
+                          flexGrow: Math.max(4, item.percent),
+                          flexBasis: 0,
+                          height: 28,
+                          backgroundColor: shades[idx] ?? shades[4],
+                        }}
+                      />
+                    ))}
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column" }}>
+                    {breakdown.map((item, idx) => (
+                      <div
+                        key={item.name}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          padding: "18px 0",
+                          borderBottom: idx < breakdown.length - 1 ? `2px solid ${theme.line}` : "none",
+                          fontSize: 32,
+                        }}
+                      >
+                        <span style={{ color: theme.secondary }}>{item.name}</span>
+                        <strong style={{ fontWeight: 500 }}>{pluralize(item.count, "build")}</strong>
                       </div>
                     ))}
                   </div>
@@ -262,7 +304,7 @@ export function renderWrappedCardElement(
             </div>
 
             <div style={{ borderTop: `2px solid ${theme.line}`, paddingTop: "20px", fontSize: 28, color: theme.muted }}>
-              {summary.topStack.join(" · ") || "TypeScript · React · Next.js"}
+              {summary.topStack.join(" · ") || summary.leadLanguage}
             </div>
           </div>
         );
@@ -275,13 +317,19 @@ export function renderWrappedCardElement(
           .slice(0, 3);
         const roster = summary.projects.slice(0, 4).map((p) => p.title).join(" · ");
         const extra = summary.projects.length > 4 ? ` + ${summary.projects.length - 4} more` : "";
+        const categoryLine = summary.categoryCounts
+          .map((item) => `${numberFormat.format(item.count)} ${item.category}`)
+          .join(" · ");
         return (
           <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", flex: 1, padding: "40px 0" }}>
             <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
               <div style={{ fontFamily: "Bodoni Moda", fontSize: 168, lineHeight: 0.94 }}>
                 {String(summary.projects.length)}
               </div>
-              <div style={{ fontSize: 34, color: theme.secondary }}>projects in this edition</div>
+              <div style={{ fontSize: 34, color: theme.secondary }}>
+                {summary.projects.length === 1 ? "project in this edition" : "projects in this edition"}
+              </div>
+              {categoryLine ? <div style={{ fontSize: 28, color: theme.muted }}>{categoryLine}</div> : null}
             </div>
 
             {imgs.length > 0 ? (
@@ -321,7 +369,7 @@ export function renderWrappedCardElement(
       }
 
       case "reach": {
-        const places = db.topLocations.slice(0, 4);
+        const places = db.topLocations.filter(isDisplayableLocation).slice(0, 4);
         const maxVisits = places[0]?.visits || 1;
         return (
           <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", flex: 1, padding: "40px 0" }}>
@@ -330,7 +378,7 @@ export function renderWrappedCardElement(
                 {numberFormat.format(db.uniqueVisitors)}
               </div>
               <div style={{ fontSize: 34, color: theme.secondary }}>
-                people explored {numberFormat.format(db.totalVisits)} visits
+                {`unique visitors across ${pluralize(db.totalVisits, "visit")}`}
               </div>
             </div>
 
@@ -348,7 +396,7 @@ export function renderWrappedCardElement(
                     }}
                   >
                     <div style={{ display: "flex", justifyContent: "space-between", fontSize: 32 }}>
-                      <span style={{ color: theme.secondary }}>{pl.city}, {pl.country}</span>
+                      <span style={{ color: theme.secondary }}>{`${pl.city}, ${pl.country}`}</span>
                       <strong style={{ fontWeight: 500 }}>{numberFormat.format(pl.visits)}</strong>
                     </div>
                     <div style={{ display: "flex", width: "100%", height: 8, borderRadius: 99, backgroundColor: theme.line }}>
@@ -364,7 +412,11 @@ export function renderWrappedCardElement(
                   </div>
                 ))
               ) : (
-                <div style={{ fontSize: 30, color: theme.muted }}>No visits recorded in {summary.year} yet</div>
+                <div style={{ fontSize: 30, color: theme.muted }}>
+                  {db.totalVisits > 0
+                    ? "Location details unavailable for these visits"
+                    : `No visits recorded in ${summary.year} yet`}
+                </div>
               )}
             </div>
           </div>
@@ -373,6 +425,16 @@ export function renderWrappedCardElement(
 
       case "likes": {
         const heroUri = topBuild?.thumbnailUrl ? assets.projectImages[topBuild.thumbnailUrl] : undefined;
+        const caption =
+          db.totalLikes > 0 && topBuild
+            ? `${topBuild.title} · ${numberFormat.format(topBuild.likes)} of ${pluralize(db.totalLikes, "total like")}`
+            : topBuild
+              ? `Featured build · ${topBuild.title}`
+              : pluralize(db.totalLikes, "total like");
+        const quoteFallback =
+          db.totalLikes > 0 || db.approvedComments > 0
+            ? `${pluralize(db.totalLikes, "like")} and ${pluralize(db.approvedComments, "approved comment")} in ${summary.year}`
+            : `Featured edition highlight for ${summary.year}`;
         return (
           <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", flex: 1, padding: "40px 0" }}>
             <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
@@ -384,25 +446,21 @@ export function renderWrappedCardElement(
                   style={{ borderRadius: 18, objectFit: "cover", border: `2px solid ${theme.line}` }}
                 />
               ) : null}
-              <div style={{ fontSize: 30, color: theme.muted }}>
-                {topBuild
-                  ? `${topBuild.title} · ${numberFormat.format(topBuild.likes)} of ${numberFormat.format(db.totalLikes)} total likes`
-                  : `${numberFormat.format(db.totalLikes)} total likes`}
-              </div>
+              <div style={{ fontSize: 30, color: theme.muted }}>{caption}</div>
             </div>
 
             {db.featuredQuote ? (
               <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
                 <div style={{ fontFamily: "Bodoni Moda", fontSize: 54, lineHeight: 1.2, color: theme.ink }}>
-                  “{db.featuredQuote.body}”
+                  {`“${db.featuredQuote.body}”`}
                 </div>
                 <div style={{ fontSize: 28, color: theme.muted }}>
-                  {db.featuredQuote.name} · {db.featuredQuote.projectTitle}
+                  {`${db.featuredQuote.name} · ${db.featuredQuote.projectTitle}`}
                 </div>
               </div>
             ) : (
               <div style={{ fontFamily: "Bodoni Moda", fontSize: 56, lineHeight: 1.15, color: theme.secondary }}>
-                {numberFormat.format(db.totalLikes)} likes and {numberFormat.format(db.approvedComments)} approved comments in {summary.year}
+                {quoteFallback}
               </div>
             )}
           </div>
@@ -413,7 +471,7 @@ export function renderWrappedCardElement(
         return (
           <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", flex: 1, padding: "48px 0" }}>
             <div style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
-              <div style={{ fontSize: 30, color: theme.muted }}>Earned from {summary.year} work</div>
+              <div style={{ fontSize: 30, color: theme.muted }}>{`Earned from ${summary.year} work`}</div>
               <div style={{ fontFamily: "Bodoni Moda", fontSize: 108, lineHeight: 1.02, color: theme.ink }}>
                 {summary.persona.title}
               </div>
@@ -443,11 +501,17 @@ export function renderWrappedCardElement(
       default: {
         const rows: Array<[string, string]> = [
           ["Top build", topBuild?.title ?? "Portfolio"],
-          ["Lead language", gh?.languages[0]?.name ?? summary.topStack[0] ?? "TypeScript"],
-          ["Contributions", gh ? numberFormat.format(gh.contributions.total) : "—"],
-          ["Longest streak", gh ? `${gh.contributions.longestStreak} days` : "—"],
+          ["Lead language", summary.leadLanguage],
+          ...(gh !== null
+            ? [
+                ["Contributions", numberFormat.format(gh.contributions.total)] as [string, string],
+                ["Longest streak", pluralize(gh.contributions.longestStreak, "day")] as [string, string],
+              ]
+            : []),
           ["Portfolio visits", numberFormat.format(db.totalVisits)],
-          ["Total likes", numberFormat.format(db.totalLikes)],
+          db.totalLikes > 0
+            ? ["Total likes", numberFormat.format(db.totalLikes)]
+            : ["Edition builds", String(summary.projects.length)],
         ];
         return (
           <div style={{ display: "flex", flexDirection: "column", justifyContent: "space-between", flex: 1, padding: "40px 0" }}>
@@ -461,7 +525,7 @@ export function renderWrappedCardElement(
                 />
               ) : null}
               <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                <div style={{ fontFamily: "Bodoni Moda", fontSize: 64, lineHeight: 1 }}>{summary.year} Wrapped</div>
+                <div style={{ fontFamily: "Bodoni Moda", fontSize: 64, lineHeight: 1 }}>{`${summary.year} Wrapped`}</div>
                 <div style={{ fontSize: 28, color: theme.muted }}>{summary.profile.name}</div>
               </div>
             </div>

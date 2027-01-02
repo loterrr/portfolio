@@ -39,20 +39,36 @@ export async function exportWrappedVideo(
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
+  if (typeof canvas.captureStream !== "function") {
+    throw new Error("Video recording is not supported in this browser.");
+  }
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("Unable to create 2D canvas context.");
 
   const stream = canvas.captureStream(30);
-  const recorder = mimeType ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_000_000 }) : new MediaRecorder(stream);
+  let recorder: MediaRecorder;
+  try {
+    recorder = mimeType
+      ? new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 6_000_000 })
+      : new MediaRecorder(stream);
+  } catch {
+    try {
+      recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+    } catch {
+      recorder = new MediaRecorder(stream);
+    }
+  }
   const chunks: BlobPart[] = [];
 
   return new Promise((resolve, reject) => {
     let rafId = 0;
     let onAbortRef: (() => void) | null = null;
+    let onVisibilityRef: (() => void) | null = null;
 
     const cleanup = () => {
       if (rafId) cancelAnimationFrame(rafId);
       if (onAbortRef) options.signal?.removeEventListener("abort", onAbortRef);
+      if (onVisibilityRef) document.removeEventListener("visibilitychange", onVisibilityRef);
       stream.getTracks().forEach((track) => track.stop());
     };
 
@@ -63,11 +79,22 @@ export async function exportWrappedVideo(
     };
     onAbortRef = onAbort;
 
+    let hiddenAborted = false;
+    const onVisibilityChange = () => {
+      if (!document.hidden) return;
+      hiddenAborted = true;
+      cleanup();
+      if (recorder.state !== "inactive") recorder.stop();
+      reject(new Error("Recording stopped because the tab lost focus. Keep this tab active and try again."));
+    };
+    onVisibilityRef = onVisibilityChange;
+
     if (options.signal?.aborted) {
       onAbort();
       return;
     }
     options.signal?.addEventListener("abort", onAbort, { once: true });
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     recorder.ondataavailable = (event) => {
       if (event.data.size > 0) chunks.push(event.data);
@@ -78,9 +105,14 @@ export async function exportWrappedVideo(
     };
     recorder.onstop = () => {
       cleanup();
-      if (options.signal?.aborted) return;
+      if (options.signal?.aborted || hiddenAborted) return;
       const resolvedMime = mimeType || (extension === "mp4" ? "video/mp4" : "video/webm");
-      resolve({ blob: new Blob(chunks, { type: resolvedMime }), extension, mimeType: resolvedMime });
+      const blob = new Blob(chunks, { type: resolvedMime });
+      if (chunks.length === 0 || blob.size === 0) {
+        reject(new Error("Video recording produced an empty file."));
+        return;
+      }
+      resolve({ blob, extension, mimeType: resolvedMime });
     };
 
     recorder.start(250);

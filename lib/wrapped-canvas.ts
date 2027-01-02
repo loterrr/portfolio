@@ -1,3 +1,4 @@
+import { formatCoverThesis, isDisplayableLocation, pluralize } from "./wrapped-data.ts";
 import { WRAPPED_CHAPTER_TITLES, WRAPPED_THEMES } from "./wrapped-themes.ts";
 import { getCardTimelineState } from "./wrapped-timeline.ts";
 import { WRAPPED_CARD_IDS, type WrappedSummary, type WrappedThemeId } from "./wrapped-types.ts";
@@ -107,6 +108,16 @@ function drawCoverImage(
   ctx.restore();
 }
 
+function fitSingleLine(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  const ellipsis = "…";
+  let out = text;
+  while (out.length > 1 && ctx.measureText(`${out}${ellipsis}`).width > maxWidth) {
+    out = out.slice(0, -1);
+  }
+  return `${out.trimEnd()}${ellipsis}`;
+}
+
 function wrapTextLines(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -116,17 +127,30 @@ function wrapTextLines(
   const words = text.split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let current = "";
-  for (const word of words) {
+  let truncated = false;
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
     const candidate = current ? `${current} ${word}` : word;
     if (ctx.measureText(candidate).width <= maxWidth) {
       current = candidate;
     } else {
       if (current) lines.push(current);
+      if (lines.length >= maxLines) {
+        truncated = true;
+        current = "";
+        break;
+      }
       current = word;
-      if (lines.length === maxLines) break;
     }
   }
-  if (current && lines.length < maxLines) lines.push(current);
+  if (current && lines.length < maxLines) {
+    lines.push(current);
+  } else if (current) {
+    truncated = true;
+  }
+  if (truncated && lines.length > 0) {
+    lines[lines.length - 1] = fitSingleLine(ctx, lines[lines.length - 1], maxWidth);
+  }
   return lines.slice(0, maxLines);
 }
 
@@ -143,7 +167,8 @@ export function renderWrappedFrame(
 ): void {
   const theme = WRAPPED_THEMES[themeId];
   const cardId = WRAPPED_CARD_IDS[cardIndex] ?? "cover";
-  const timeline = getCardTimelineState(cardIndex * 3000 + Math.max(0, Math.min(3000, localTimeMs)));
+  const maxLocal = cardIndex < WRAPPED_CARD_IDS.length - 1 ? 2999.99 : 3000;
+  const timeline = getCardTimelineState(cardIndex * 3000 + Math.max(0, Math.min(maxLocal, localTimeMs)));
 
   ctx.save();
   ctx.scale(width / 1080, height / 1920);
@@ -196,9 +221,7 @@ export function renderWrappedFrame(
     const nameLines = wrapTextLines(ctx, summary.profile.name, contentW, 2);
     nameLines.forEach((line, i) => ctx.fillText(line, padX, 1420 + i * 82));
 
-    const thesis = gh
-      ? `${summary.projects.length} builds shipped, ${numberFormat.format(gh.contributions.total)} contributions, and ${numberFormat.format(db.totalVisits)} portfolio visits`
-      : `${summary.projects.length} builds shipped and ${numberFormat.format(db.totalVisits)} portfolio visits`;
+    const thesis = formatCoverThesis(summary);
     ctx.fillStyle = theme.secondary;
     ctx.font = '400 34px "Jost", sans-serif';
     wrapTextLines(ctx, thesis, contentW, 3).forEach((line, i) => ctx.fillText(line, padX, 1610 + i * 48));
@@ -206,18 +229,31 @@ export function renderWrappedFrame(
     if (!gh) {
       ctx.fillStyle = theme.ink;
       ctx.font = '400 76px "Bodoni Moda", Georgia, serif';
-      wrapTextLines(ctx, "GitHub stats unavailable", contentW, 2).forEach((line, i) =>
+      wrapTextLines(ctx, "GitHub activity unavailable", contentW, 2).forEach((line, i) =>
         ctx.fillText(line, padX, 820 + i * 88),
       );
+      ctx.fillStyle = theme.secondary;
+      ctx.font = '400 32px "Jost", sans-serif';
+      wrapTextLines(
+        ctx,
+        "GitHub activity not connected for this edition",
+        contentW,
+        3,
+      ).forEach((line, i) => ctx.fillText(line, padX, 940 + i * 44));
     } else {
       const animatedTotal = Math.round(gh.contributions.total * timeline.countProgress);
       ctx.fillStyle = theme.ink;
       ctx.font = '400 168px "Bodoni Moda", Georgia, serif';
       ctx.fillText(numberFormat.format(animatedTotal), padX, 370);
 
+      const activeDaysText = `contributions across ${pluralize(gh.contributions.activeDays, "active day")}`;
+      const codeSubtitle =
+        gh.contributions.privateContributions > 0
+          ? `${activeDaysText} · includes ${numberFormat.format(gh.contributions.privateContributions)} private`
+          : activeDaysText;
       ctx.fillStyle = theme.secondary;
       ctx.font = '400 34px "Jost", sans-serif';
-      ctx.fillText(`contributions across ${numberFormat.format(gh.contributions.activeDays)} active days`, padX, 430);
+      ctx.fillText(fitSingleLine(ctx, codeSubtitle, contentW), padX, 430);
 
       // 16x7 dot matrix wave-in
       const cols = 16;
@@ -225,6 +261,7 @@ export function renderWrappedFrame(
       const cell = 48;
       const gap = 10;
       const startY = 590;
+      const enterAlpha = Math.max(0.05, timeline.enterProgress);
       for (let c = 0; c < cols; c++) {
         const wave = Math.max(0, Math.min(1, (localTimeMs - c * 22) / 240));
         if (wave <= 0) continue;
@@ -232,7 +269,7 @@ export function renderWrappedFrame(
           const lv = gh.heatmap[c * rows + r] ?? 0;
           ctx.save();
           ctx.fillStyle = lv >= 3 ? theme.accent : lv === 2 ? theme.secondary : lv === 1 ? theme.muted : theme.line;
-          ctx.globalAlpha = (lv === 3 ? 0.65 : lv === 1 ? 0.45 : 1) * wave;
+          ctx.globalAlpha = (lv === 3 ? 0.65 : lv === 1 ? 0.45 : 1) * wave * enterAlpha;
           ctx.beginPath();
           ctx.roundRect(padX + c * (cell + gap), startY + r * (cell + gap), cell, cell, 6);
           ctx.fill();
@@ -247,7 +284,7 @@ export function renderWrappedFrame(
       ctx.stroke();
 
       const stats: Array<[string, string]> = [
-        ["Longest streak", `${gh.contributions.longestStreak} days`],
+        ["Longest streak", pluralize(gh.contributions.longestStreak, "day")],
         ["Pull requests", numberFormat.format(gh.contributions.pullRequests)],
         ["Peak month", gh.contributions.peakMonth],
       ];
@@ -264,29 +301,39 @@ export function renderWrappedFrame(
   } else if (cardId === "repos") {
     ctx.fillStyle = theme.ink;
     ctx.font = '400 78px "Bodoni Moda", Georgia, serif';
-    const heading = gh ? `${numberFormat.format(gh.publicRepositories)} public repositories` : "Public repositories";
+    const heading = gh
+      ? pluralize(gh.publicRepositories, "public repository", "public repositories")
+      : "Public repositories";
     wrapTextLines(ctx, heading, contentW, 2).forEach((line, i) => ctx.fillText(line, padX, 310 + i * 86));
 
     ctx.fillStyle = theme.secondary;
     ctx.font = '400 32px "Jost", sans-serif';
     ctx.fillText(
-      gh ? `${numberFormat.format(gh.contributions.newRepositories)} new repositories started in ${summary.year}` : "Repository activity unavailable",
+      gh
+        ? `${pluralize(gh.contributions.newRepositories, "new repository", "new repositories")} started in ${summary.year}`
+        : "Repository activity unavailable",
       padX,
       500,
     );
 
     const repos = gh?.topRepositories.slice(0, 3) ?? [];
     const maxCommits = repos[0]?.commits || 1;
+    if (repos.length === 0) {
+      ctx.fillStyle = theme.muted;
+      ctx.font = '400 30px "Jost", sans-serif';
+      ctx.fillText(`No public repository commits recorded in ${summary.year}`, padX, 860);
+    }
     repos.forEach((repo, idx) => {
       const y = 860 + idx * 210;
-      ctx.fillStyle = theme.ink;
-      ctx.font = `500 ${idx === 0 ? 44 : 36}px "Jost", sans-serif`;
-      ctx.fillText(`#${idx + 1} ${repo.name}`, padX, y);
-
       ctx.fillStyle = theme.muted;
       ctx.font = '400 26px "Jost", sans-serif';
-      const lw = ctx.measureText(repo.language).width;
-      ctx.fillText(repo.language, 1080 - padX - lw, y);
+      const rightLabel = `${repo.language} · ${pluralize(repo.commits, "commit")}`;
+      const lw = ctx.measureText(rightLabel).width;
+      ctx.fillText(rightLabel, 1080 - padX - lw, y);
+
+      ctx.fillStyle = theme.ink;
+      ctx.font = `500 ${idx === 0 ? 44 : 36}px "Jost", sans-serif`;
+      ctx.fillText(fitSingleLine(ctx, `#${idx + 1} ${repo.name}`, contentW - lw - 24), padX, y);
 
       ctx.fillStyle = theme.line;
       ctx.beginPath();
@@ -304,22 +351,28 @@ export function renderWrappedFrame(
   } else if (cardId === "stack") {
     const langs = gh?.languages ?? [];
     const lead = langs[0];
+    const breakdown = summary.stackBreakdown;
     ctx.fillStyle = theme.ink;
     ctx.font = '400 78px "Bodoni Moda", Georgia, serif';
-    const headline = lead ? `${lead.name} led at ${lead.percent}%` : `${summary.topStack[0] ?? "TypeScript"} led the stack`;
+    const headline = lead
+      ? `${lead.name} led at ${lead.percent}%`
+      : `${summary.topStack[0] ?? summary.leadLanguage} led the stack`;
     wrapTextLines(ctx, headline, contentW, 2).forEach((line, i) => ctx.fillText(line, padX, 310 + i * 88));
 
     ctx.fillStyle = theme.secondary;
     ctx.font = '400 30px "Jost", sans-serif';
-    ctx.fillText(lead ? "Share of public repository bytes" : "Primary technologies across shipped builds", padX, 490);
+    ctx.fillText(lead ? "Current share across public repositories" : "Primary technologies across shipped builds", padX, 490);
 
+    const shades = [theme.accent, theme.ink, theme.secondary, theme.muted, theme.line];
     if (langs.length > 0) {
-      const shades = [theme.accent, theme.ink, theme.secondary, theme.muted, theme.line];
       if (timeline.barProgress > 0) {
         let cursorX = padX;
         const totalBarW = contentW * timeline.barProgress;
+        const maxX = padX + totalBarW;
         langs.forEach((l, idx) => {
-          const segW = Math.max(4, (l.percent / 100) * totalBarW - 4);
+          const remaining = maxX - cursorX;
+          if (remaining <= 0) return;
+          const segW = Math.min(remaining, Math.max(4, (l.percent / 100) * totalBarW - 4));
           ctx.fillStyle = shades[idx] ?? shades[4];
           ctx.fillRect(cursorX, 660, segW, 28);
           cursorX += segW + 4;
@@ -336,11 +389,38 @@ export function renderWrappedFrame(
         const pctText = `${l.percent}%`;
         ctx.fillText(pctText, 1080 - padX - ctx.measureText(pctText).width, y);
       });
+    } else if (breakdown.length > 0) {
+      if (timeline.barProgress > 0) {
+        let cursorX = padX;
+        const totalBarW = contentW * timeline.barProgress;
+        const maxX = padX + totalBarW;
+        breakdown.forEach((item, idx) => {
+          const remaining = maxX - cursorX;
+          if (remaining <= 0) return;
+          const segW = Math.min(remaining, Math.max(4, (item.percent / 100) * totalBarW - 4));
+          ctx.fillStyle = shades[idx] ?? shades[4];
+          ctx.fillRect(cursorX, 660, segW, 28);
+          cursorX += segW + 4;
+        });
+      }
+
+      breakdown.forEach((item, idx) => {
+        const y = 780 + idx * 96;
+        ctx.fillStyle = theme.secondary;
+        ctx.font = '400 32px "Jost", sans-serif';
+        ctx.fillText(item.name, padX, y);
+        ctx.fillStyle = theme.ink;
+        ctx.font = '500 32px "Jost", sans-serif';
+        const countText = pluralize(item.count, "build");
+        ctx.fillText(countText, 1080 - padX - ctx.measureText(countText).width, y);
+      });
     }
 
     ctx.fillStyle = theme.muted;
     ctx.font = '400 28px "Jost", sans-serif';
-    ctx.fillText(summary.topStack.join(" · ") || "TypeScript · React · Next.js", padX, 1660);
+    wrapTextLines(ctx, summary.topStack.join(" · ") || summary.leadLanguage, contentW, 2).forEach(
+      (line, i) => ctx.fillText(line, padX, 1640 + i * 38),
+    );
   } else if (cardId === "builds") {
     const countVal = Math.round(summary.projects.length * timeline.countProgress);
     ctx.fillStyle = theme.ink;
@@ -349,7 +429,20 @@ export function renderWrappedFrame(
 
     ctx.fillStyle = theme.secondary;
     ctx.font = '400 34px "Jost", sans-serif';
-    ctx.fillText("projects in this edition", padX, 430);
+    ctx.fillText(
+      summary.projects.length === 1 ? "project in this edition" : "projects in this edition",
+      padX,
+      430,
+    );
+
+    const categoryLine = summary.categoryCounts
+      .map((item) => `${numberFormat.format(item.count)} ${item.category}`)
+      .join(" · ");
+    if (categoryLine) {
+      ctx.fillStyle = theme.muted;
+      ctx.font = '400 28px "Jost", sans-serif';
+      ctx.fillText(fitSingleLine(ctx, categoryLine, contentW), padX, 476);
+    }
 
     const imgs = summary.projects
       .map((p) => (p.thumbnailUrl ? images.get(p.thumbnailUrl) : undefined))
@@ -379,20 +472,32 @@ export function renderWrappedFrame(
 
     ctx.fillStyle = theme.secondary;
     ctx.font = '400 34px "Jost", sans-serif';
-    ctx.fillText(`people explored ${numberFormat.format(db.totalVisits)} visits`, padX, 430);
+    ctx.fillText(`unique visitors across ${pluralize(db.totalVisits, "visit")}`, padX, 430);
 
-    const places = db.topLocations.slice(0, 4);
+    const places = db.topLocations.filter(isDisplayableLocation).slice(0, 4);
     const maxVisits = places[0]?.visits || 1;
+    if (places.length === 0) {
+      ctx.fillStyle = theme.muted;
+      ctx.font = '400 30px "Jost", sans-serif';
+      ctx.fillText(
+        db.totalVisits > 0
+          ? "Location details unavailable for these visits"
+          : `No visits recorded in ${summary.year} yet`,
+        padX,
+        840,
+      );
+    }
     places.forEach((pl, idx) => {
       const y = 840 + idx * 170;
-      ctx.fillStyle = theme.secondary;
-      ctx.font = '400 32px "Jost", sans-serif';
-      ctx.fillText(`${pl.city}, ${pl.country}`, padX, y);
-
       ctx.fillStyle = theme.ink;
       ctx.font = '500 32px "Jost", sans-serif';
       const val = numberFormat.format(pl.visits);
-      ctx.fillText(val, 1080 - padX - ctx.measureText(val).width, y);
+      const valW = ctx.measureText(val).width;
+      ctx.fillText(val, 1080 - padX - valW, y);
+
+      ctx.fillStyle = theme.secondary;
+      ctx.font = '400 32px "Jost", sans-serif';
+      ctx.fillText(fitSingleLine(ctx, `${pl.city}, ${pl.country}`, contentW - valW - 24), padX, y);
 
       ctx.fillStyle = theme.line;
       ctx.beginPath();
@@ -413,29 +518,44 @@ export function renderWrappedFrame(
     }
     ctx.fillStyle = theme.muted;
     ctx.font = '400 30px "Jost", sans-serif';
-    const caption = topBuild
-      ? `${topBuild.title} · ${numberFormat.format(Math.round(topBuild.likes * timeline.countProgress))} of ${numberFormat.format(db.totalLikes)} total likes`
-      : `${numberFormat.format(db.totalLikes)} total likes`;
-    ctx.fillText(caption, padX, hero ? 775 : 340);
+    const caption =
+      db.totalLikes > 0 && topBuild
+        ? `${topBuild.title} · ${numberFormat.format(Math.round(topBuild.likes * timeline.countProgress))} of ${pluralize(db.totalLikes, "total like")}`
+        : topBuild
+          ? `Featured build · ${topBuild.title}`
+          : pluralize(db.totalLikes, "total like");
+    wrapTextLines(ctx, caption, contentW, 2).forEach((line, i) =>
+      ctx.fillText(line, padX, (hero ? 775 : 340) + i * 40),
+    );
 
     if (db.featuredQuote) {
       ctx.fillStyle = theme.ink;
       ctx.font = '400 54px "Bodoni Moda", Georgia, serif';
-      wrapTextLines(ctx, `“${db.featuredQuote.body}”`, contentW, 5).forEach((line, i) =>
-        ctx.fillText(line, padX, 1140 + i * 66),
-      );
+      const quoteLines = wrapTextLines(ctx, `“${db.featuredQuote.body}”`, contentW, 5);
+      if (quoteLines.length > 0) {
+        const last = quoteLines[quoteLines.length - 1];
+        if (!last.endsWith("”")) {
+          quoteLines[quoteLines.length - 1] = `${fitSingleLine(ctx, last, contentW - ctx.measureText("”").width)}”`;
+        }
+      }
+      quoteLines.forEach((line, i) => ctx.fillText(line, padX, 1140 + i * 66));
       ctx.fillStyle = theme.muted;
       ctx.font = '400 28px "Jost", sans-serif';
-      ctx.fillText(`${db.featuredQuote.name} · ${db.featuredQuote.projectTitle}`, padX, 1560);
+      ctx.fillText(
+        fitSingleLine(ctx, `${db.featuredQuote.name} · ${db.featuredQuote.projectTitle}`, contentW),
+        padX,
+        1560,
+      );
     } else {
       ctx.fillStyle = theme.secondary;
       ctx.font = '400 52px "Bodoni Moda", Georgia, serif';
-      wrapTextLines(
-        ctx,
-        `${numberFormat.format(db.totalLikes)} likes and ${numberFormat.format(db.approvedComments)} approved comments in ${summary.year}`,
-        contentW,
-        3,
-      ).forEach((line, i) => ctx.fillText(line, padX, 1200 + i * 66));
+      const quoteFallback =
+        db.totalLikes > 0 || db.approvedComments > 0
+          ? `${pluralize(db.totalLikes, "like")} and ${pluralize(db.approvedComments, "approved comment")} in ${summary.year}`
+          : `Featured edition highlight for ${summary.year}`;
+      wrapTextLines(ctx, quoteFallback, contentW, 3).forEach((line, i) =>
+        ctx.fillText(line, padX, 1200 + i * 66),
+      );
     }
   } else if (cardId === "persona") {
     ctx.fillStyle = theme.muted;
@@ -450,12 +570,14 @@ export function renderWrappedFrame(
 
     summary.persona.evidence.forEach(([label, value], idx) => {
       const y = 1260 + idx * 110;
-      ctx.fillStyle = theme.secondary;
-      ctx.font = '400 34px "Jost", sans-serif';
-      ctx.fillText(label, padX, y);
       ctx.fillStyle = theme.ink;
       ctx.font = '500 34px "Jost", sans-serif';
-      ctx.fillText(value, 1080 - padX - ctx.measureText(value).width, y);
+      const fittedVal = fitSingleLine(ctx, value, contentW * 0.56);
+      const valW = ctx.measureText(fittedVal).width;
+      ctx.fillText(fittedVal, 1080 - padX - valW, y);
+      ctx.fillStyle = theme.secondary;
+      ctx.font = '400 34px "Jost", sans-serif';
+      ctx.fillText(fitSingleLine(ctx, label, contentW - valW - 24), padX, y);
       if (idx < summary.persona.evidence.length - 1) {
         ctx.strokeStyle = theme.line;
         ctx.beginPath();
@@ -478,20 +600,28 @@ export function renderWrappedFrame(
 
     const rows: Array<[string, string]> = [
       ["Top build", topBuild?.title ?? "Portfolio"],
-      ["Lead language", gh?.languages[0]?.name ?? summary.topStack[0] ?? "TypeScript"],
-      ["Contributions", gh ? numberFormat.format(gh.contributions.total) : "—"],
-      ["Longest streak", gh ? `${gh.contributions.longestStreak} days` : "—"],
+      ["Lead language", summary.leadLanguage],
+      ...(gh !== null
+        ? [
+            ["Contributions", numberFormat.format(gh.contributions.total)] as [string, string],
+            ["Longest streak", pluralize(gh.contributions.longestStreak, "day")] as [string, string],
+          ]
+        : []),
       ["Portfolio visits", numberFormat.format(db.totalVisits)],
-      ["Total likes", numberFormat.format(db.totalLikes)],
+      db.totalLikes > 0
+        ? ["Total likes", numberFormat.format(db.totalLikes)]
+        : ["Edition builds", String(summary.projects.length)],
     ];
     rows.forEach(([label, value], idx) => {
       const y = 780 + idx * 140;
-      ctx.fillStyle = theme.secondary;
-      ctx.font = '400 34px "Jost", sans-serif';
-      ctx.fillText(label, padX, y);
       ctx.fillStyle = theme.ink;
       ctx.font = '500 34px "Jost", sans-serif';
-      ctx.fillText(value, 1080 - padX - ctx.measureText(value).width, y);
+      const fittedVal = fitSingleLine(ctx, value, contentW * 0.56);
+      const valW = ctx.measureText(fittedVal).width;
+      ctx.fillText(fittedVal, 1080 - padX - valW, y);
+      ctx.fillStyle = theme.secondary;
+      ctx.font = '400 34px "Jost", sans-serif';
+      ctx.fillText(fitSingleLine(ctx, label, contentW - valW - 24), padX, y);
       if (idx < rows.length - 1) {
         ctx.strokeStyle = theme.line;
         ctx.beginPath();

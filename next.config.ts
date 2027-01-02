@@ -1,4 +1,21 @@
 import type { NextConfig } from "next";
+import { profile, projects } from "./lib/portfolio";
+
+const wrappedMedia = new Set<string>([
+  profile.avatarUrl,
+  ...projects.map((p) => p.thumbnail_url).filter((u): u is string => Boolean(u)),
+]);
+
+const unusedGalleryMedia = [
+  ...new Set(
+    projects.flatMap((p) =>
+      (p.details.gallery ?? [])
+        .map((g) => g.url)
+        .filter((url) => url.startsWith("/media/") && !wrappedMedia.has(url))
+        .map((url) => `./public${url}`),
+    ),
+  ),
+];
 
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -13,6 +30,9 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   images: {
     formats: ["image/webp"],
+  },
+  outputFileTracingExcludes: {
+    "/api/moderation/wrapped/card": ["./data/**/*", ...unusedGalleryMedia],
   },
   async redirects() {
     return [

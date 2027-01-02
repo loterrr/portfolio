@@ -17,8 +17,8 @@ import {
 import { extractVisitLocation, isLikelyBot, type VisitLocation } from "./geo.ts";
 import { projects as portfolioProjects } from "../portfolio.ts";
 import { getSiteUrl } from "../site-url.ts";
-import { buildWrappedSummary } from "../wrapped-data.ts";
-import type { WrappedDbYearStats, WrappedGithubYearStats } from "../wrapped-types.ts";
+import { buildWrappedSummary, getDefaultWrappedYear } from "../wrapped-data.ts";
+import type { WrappedDbYearStats, WrappedGithubYearStats, WrappedSummary } from "../wrapped-types.ts";
 import type { AnalyticsSummary, CommentPage, ProjectInteraction } from "../interaction-types.ts";
 
 export type InteractionDatabase = {
@@ -46,6 +46,9 @@ export function createInteractionApi(
   fetchGithubYearStats: (year: number) => Promise<WrappedGithubYearStats | null> = async () => null,
 ) {
   const loginLimiter = createLoginRateLimiter();
+  const wrappedSummaryCache = new Map<string, { summary: WrappedSummary; expiresAt: number }>();
+  const WRAPPED_CACHE_TTL_MS = 15_000;
+  const WRAPPED_CACHE_MAX_ENTRIES = 12;
   function endpoint(handler: Handler): Handler {
     return async (request) => {
       try { return await handler(request); }
@@ -139,12 +142,19 @@ export function createInteractionApi(
     const params = new URL(request.url).searchParams;
     const currentYear = new Date().getUTCFullYear();
     const rawYear = params.get("year");
-    const year = rawYear === null ? currentYear : Number(rawYear);
+    const year = rawYear === null ? getDefaultWrappedYear() : Number(rawYear);
     if (!Number.isInteger(year) || year < 2020 || year > currentYear + 1) {
       throw new ApiError(400, "Invalid wrapped year.");
     }
-    const includeUndated = params.get("includeUndated") !== "false";
+    const includeUndated = params.get("includeUndated") === "true";
     const includeDrafts = params.get("includeDrafts") === "true";
+    const cacheKey = `${year}:${includeUndated}:${includeDrafts}`;
+    const now = Date.now();
+    const cached = wrappedSummaryCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      return cached.summary;
+    }
+
     const db = await database();
     if (!db.getWrappedAnalytics) {
       throw new ApiError(503, "Wrapped analytics is unavailable.");
@@ -153,7 +163,7 @@ export function createInteractionApi(
       db.getWrappedAnalytics(year),
       fetchGithubYearStats(year).catch(() => null),
     ]);
-    return buildWrappedSummary({
+    const summary = buildWrappedSummary({
       year,
       includeUndated,
       includeDrafts,
@@ -162,6 +172,12 @@ export function createInteractionApi(
       db: dbStats,
       siteUrl: getSiteUrl(),
     });
+    if (wrappedSummaryCache.size >= WRAPPED_CACHE_MAX_ENTRIES && !wrappedSummaryCache.has(cacheKey)) {
+      const oldestKey = wrappedSummaryCache.keys().next().value;
+      if (oldestKey) wrappedSummaryCache.delete(oldestKey);
+    }
+    wrappedSummaryCache.set(cacheKey, { summary, expiresAt: now + WRAPPED_CACHE_TTL_MS });
+    return summary;
   }
 
   return {

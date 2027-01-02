@@ -18,7 +18,10 @@ function loadFonts() {
       readFile(join(dir, "jost-400.ttf")),
       readFile(join(dir, "jost-500.ttf")),
       readFile(join(dir, "jetbrains-mono-400.ttf")),
-    ]);
+    ]).catch((error) => {
+      fontsPromise = null;
+      throw error;
+    });
   }
   return fontsPromise;
 }
@@ -29,7 +32,13 @@ async function readLocalImageDataUri(publicPath: string | null): Promise<string 
   if (!publicPath || !publicPath.startsWith("/media/")) return null;
   const resolved = resolve(mediaRoot, publicPath.slice("/media/".length));
   if (!resolved.startsWith(mediaRoot + sep)) return null;
-  const ext = resolved.toLowerCase().endsWith(".jpg") || resolved.toLowerCase().endsWith(".jpeg") ? "jpeg" : "png";
+  const lower = resolved.toLowerCase();
+  const ext =
+    lower.endsWith(".jpg") || lower.endsWith(".jpeg")
+      ? "jpeg"
+      : lower.endsWith(".webp")
+        ? "webp"
+        : "png";
   try {
     const base64 = await readFile(resolved, "base64");
     return `data:image/${ext};base64,${base64}`;
@@ -39,10 +48,12 @@ async function readLocalImageDataUri(publicPath: string | null): Promise<string 
 }
 
 export async function GET(request: Request) {
+  let requestedCard = "cover";
   try {
     interactionApi.requireAdminRequest(request);
     const params = new URL(request.url).searchParams;
     const rawCard = params.get("card") ?? "cover";
+    requestedCard = rawCard;
     if (!isWrappedCardId(rawCard)) {
       return Response.json({ error: "Invalid card ID." }, { status: 400, headers: { "Cache-Control": "no-store" } });
     }
@@ -51,15 +62,19 @@ export async function GET(request: Request) {
 
     const summary = await interactionApi.buildWrappedSummaryForRequest(request);
 
+    const needsAvatar = rawCard === "cover" || rawCard === "summary";
     const imagePaths = new Set<string>();
-    if (summary.topBuild?.thumbnailUrl) imagePaths.add(summary.topBuild.thumbnailUrl);
-    for (const p of summary.projects) {
-      if (p.thumbnailUrl && imagePaths.size < 4) imagePaths.add(p.thumbnailUrl);
+    if (rawCard === "likes" && summary.topBuild?.thumbnailUrl) {
+      imagePaths.add(summary.topBuild.thumbnailUrl);
+    } else if (rawCard === "builds") {
+      for (const p of summary.projects) {
+        if (p.thumbnailUrl && imagePaths.size < 3) imagePaths.add(p.thumbnailUrl);
+      }
     }
 
     const [[bodoniData, jost400Data, jost500Data, monoData], avatarDataUri, ...loadedImages] = await Promise.all([
       loadFonts(),
-      readLocalImageDataUri(summary.profile.avatarUrl),
+      needsAvatar ? readLocalImageDataUri(summary.profile.avatarUrl) : Promise.resolve(null),
       ...[...imagePaths].map(async (path) => [path, await readLocalImageDataUri(path)] as const),
     ]);
 
@@ -85,6 +100,9 @@ export async function GET(request: Request) {
       ],
     });
   } catch (error) {
+    if (!(error instanceof ApiError)) {
+      console.error("[wrapped/card] render failed", { card: requestedCard, error });
+    }
     const status = error instanceof ApiError ? error.status : 503;
     const message = error instanceof ApiError ? error.message : "Unable to render card.";
     return Response.json(

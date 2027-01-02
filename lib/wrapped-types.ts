@@ -65,6 +65,7 @@ export type WrappedLocationItem = {
 };
 
 export type WrappedFeaturedQuote = {
+  projectId?: string;
   name: string;
   body: string;
   projectTitle: string;
@@ -104,6 +105,9 @@ export type WrappedSummary = {
   projects: WrappedProjectItem[];
   topBuild: WrappedProjectItem | null;
   topStack: string[];
+  leadLanguage: string;
+  stackBreakdown: Array<{ name: string; count: number; percent: number }>;
+  categoryCounts: Array<{ category: string; count: number }>;
   github: WrappedGithubYearStats | null;
   db: WrappedDbYearStats;
   persona: WrappedPersona;

@@ -20,8 +20,8 @@ export async function exportWrappedGif(
 
   const width = 540;
   const height = 960;
-  const fps = 12;
-  const frameDelayMs = Math.round(1000 / fps);
+  const fps = 10;
+  const frameDelayMs = 100;
   const totalFrames = Math.round((TOTAL_DURATION_MS / 1000) * fps);
 
   const canvas = document.createElement("canvas");
@@ -49,11 +49,11 @@ export async function exportWrappedGif(
       repeat: frame === 0 ? 0 : undefined,
     });
 
-    if (frame % 6 === 0 || frame === totalFrames - 1) {
+    if (frame % 3 === 0 || frame === totalFrames - 1) {
       const pct = Math.min(100, Math.round(((frame + 1) / totalFrames) * 100));
       options.onProgress?.(Math.min(8, Math.floor(elapsedMs / CARD_DURATION_MS)), pct);
-      await new Promise((resolve) => window.setTimeout(resolve, 0));
     }
+    await new Promise((resolve) => window.setTimeout(resolve, 0));
   }
 
   gif.finish();

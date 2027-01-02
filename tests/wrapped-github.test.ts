@@ -108,3 +108,44 @@ test("toGithubYearStats returns em-dash peakMonth when all days have zero contri
   assert.ok(stats);
   assert.equal(stats.contributions.peakMonth, "—");
 });
+
+test("toGithubYearStats excludes adjacent-year days in boundary calendar weeks", () => {
+  const payload: GithubYearGraphqlData = {
+    user: {
+      login: "loterrr",
+      contributionsCollection: {
+        totalCommitContributions: 5,
+        totalPullRequestContributions: 0,
+        totalIssueContributions: 0,
+        totalRepositoryContributions: 0,
+        restrictedContributionsCount: 0,
+        contributionCalendar: {
+          weeks: [
+            {
+              contributionDays: [
+                { date: "2025-12-30", contributionCount: 20, weekday: 2 },
+                { date: "2025-12-31", contributionCount: 15, weekday: 3 },
+                { date: "2026-01-01", contributionCount: 3, weekday: 4 },
+              ],
+            },
+            {
+              contributionDays: [
+                { date: "2026-12-31", contributionCount: 2, weekday: 4 },
+                { date: "2027-01-01", contributionCount: 50, weekday: 5 },
+              ],
+            },
+          ],
+        },
+        commitContributionsByRepository: [],
+      },
+      repositories: { totalCount: 1, nodes: [] },
+    },
+  };
+
+  const stats = toGithubYearStats(payload, 2026);
+  assert.ok(stats);
+  assert.equal(stats.contributions.total, 5);
+  assert.equal(stats.contributions.activeDays, 2);
+  assert.equal(stats.contributions.longestStreak, 1);
+  assert.equal(stats.contributions.peakMonth, "January");
+});

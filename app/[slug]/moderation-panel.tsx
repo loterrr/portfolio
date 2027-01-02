@@ -1,12 +1,17 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, Check, LogOut, RefreshCw, Trash2 } from "lucide-react";
 import type { AnalyticsSummary, CommentPage, ProjectComment } from "@/lib/interaction-types";
 import { projects } from "@/lib/portfolio";
 import LoadingFeedback from "../loading-feedback";
-import WrappedStudio from "./wrapped-studio";
+
+const WrappedStudio = dynamic(() => import("./wrapped-studio"), {
+  ssr: false,
+  loading: () => <LoadingFeedback label="Loading Wrapped studio" />,
+});
 
 const numberFormat = new Intl.NumberFormat();
 
@@ -195,11 +200,19 @@ export default function ModerationPanel({
           </button>
         </div>
       </header>
-      <h1>Comment review</h1>
-      <p className="admin-warning">
-        Approved comments appear for every visitor using this {storageLabel} database.
-      </p>
-      <nav className="filters" aria-label="Moderation sections">
+      <h1>
+        {status === "wrapped"
+          ? "Portfolio Wrapped"
+          : status === "analytics"
+            ? "Portfolio analytics"
+            : "Comment review"}
+      </h1>
+      {(status === "pending" || status === "approved") && (
+        <p className="admin-warning">
+          Approved comments appear for every visitor using this {storageLabel} database.
+        </p>
+      )}
+      <nav className="filters admin-nav" aria-label="Moderation sections">
         {(
           [
             ["pending", "Waiting for review"],
@@ -308,11 +321,11 @@ export default function ModerationPanel({
                       <tbody>
                         {analytics.projectEngagement.map((item) => (
                           <tr key={item.projectId}>
-                            <td>{item.title}</td>
-                            <td className="num">{numberFormat.format(item.likes)}</td>
-                            <td className="num">{numberFormat.format(item.approvedComments)}</td>
-                            <td className="num">{numberFormat.format(item.pendingComments)}</td>
-                            <td className="num">
+                            <td data-label="Project">{item.title}</td>
+                            <td className="num" data-label="Likes">{numberFormat.format(item.likes)}</td>
+                            <td className="num" data-label="Approved">{numberFormat.format(item.approvedComments)}</td>
+                            <td className="num" data-label="Pending">{numberFormat.format(item.pendingComments)}</td>
+                            <td className="num" data-label="Total">
                               {numberFormat.format(item.likes + item.approvedComments + item.pendingComments)}
                             </td>
                           </tr>
@@ -342,12 +355,12 @@ export default function ModerationPanel({
                       <tbody>
                         {analytics.locations.map((loc) => (
                           <tr key={`${loc.country}-${loc.province}-${loc.city}`}>
-                            <td>{loc.city}</td>
-                            <td>{loc.province}</td>
-                            <td>{loc.country}</td>
-                            <td className="num">{numberFormat.format(loc.visits)}</td>
-                            <td className="num">{numberFormat.format(loc.uniqueVisitors)}</td>
-                            <td>{new Date(loc.lastVisitedAt).toLocaleDateString()}</td>
+                            <td data-label="City">{loc.city}</td>
+                            <td data-label="Province">{loc.province}</td>
+                            <td data-label="Country">{loc.country}</td>
+                            <td className="num" data-label="Visits">{numberFormat.format(loc.visits)}</td>
+                            <td className="num" data-label="Unique">{numberFormat.format(loc.uniqueVisitors)}</td>
+                            <td data-label="Last visit">{new Date(loc.lastVisitedAt).toLocaleDateString()}</td>
                           </tr>
                         ))}
                       </tbody>
